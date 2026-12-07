@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -39,6 +39,28 @@ namespace ElementCoordinateExtractor.Services
         public RebarPoint2D End { get; set; } = new(0, 0);
         public double LengthMm { get; set; }
         public double DisplayScaleFactor { get; set; } = 1.0;
+
+        // Bổ sung dữ liệu cung tròn (Arc)
+        public bool IsArc { get; set; } = false;
+        public RebarPoint2D Center { get; set; } = new(0, 0);
+        public double RadiusMm { get; set; }
+        public double StartAngleRad { get; set; }
+        public double SweepAngleRad { get; set; }
+
+
+
+        public bool IsClockwise { get; set; }
+    }
+
+    public class RebarHookInfo
+    {
+        public bool HasHook { get; set; } = false;
+        public double HookAngleRad { get; set; } = Math.PI; // Mặc định 180 độ (PI rad)
+        public double HookAngleDeg => HookAngleRad * 180.0 / Math.PI;
+        public string Orientation { get; set; } = "Right"; // "Left" hoặc "Right"
+        public string Label { get; set; } = string.Empty; // Ví dụ: "D", "E"
+        public double LengthMm { get; set; } // Tangent hook length thực tế mm
+        public double DisplayScaleFactor { get; set; } = 1.0;
     }
 
     public class RebarShape2D
@@ -48,6 +70,9 @@ namespace ElementCoordinateExtractor.Services
         public double Width { get; set; }
         public double Height { get; set; }
         public int DefaultHorizontalLegIndex { get; set; } = 0;
+
+        public RebarHookInfo? StartHook { get; set; }
+        public RebarHookInfo? EndHook { get; set; }
     }
 
     public static class RebarGeometryService
@@ -96,6 +121,14 @@ namespace ElementCoordinateExtractor.Services
                 }
             }
 
+            // Nếu segDef đã cung cấp nhãn cho các đoạn (ví dụ A, B, C, D, E, B, A),
+            // lấy trực tiếp 100% định nghĩa từ Family, tôn trọng các đoạn dùng chung parameter:
+            if (result.Count == expectedCount && result.All(x => !string.IsNullOrEmpty(x)))
+            {
+                _shapeSegmentLabelsCache[shape.Name] = result;
+                return result;
+            }
+
             // 2. Thu thập danh sách các parameter kích thước thực tế có giá trị > 0 (A=736, C=740...)
             var activeParams = new List<string>();
             foreach (var lbl in LegLabels)
@@ -112,37 +145,26 @@ namespace ElementCoordinateExtractor.Services
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
 
-            // 3. Kết hợp nhãn từ Definition và activeParams trong bộ nhớ (0ms latency)
+            // 3. Bổ sung các đoạn còn trống nếu segDef thiếu nhãn
             var finalLabels = new List<string>();
-            var usedActive = new HashSet<string>();
 
             for (int i = 0; i < expectedCount; i++)
             {
                 string segLbl = (i < result.Count) ? result[i] : "";
-                if (!string.IsNullOrEmpty(segLbl) && activeParams.Contains(segLbl) && !usedActive.Contains(segLbl))
+                if (!string.IsNullOrEmpty(segLbl))
                 {
                     finalLabels.Add(segLbl);
-                    usedActive.Add(segLbl);
+                }
+                else if (i < activeParams.Count)
+                {
+                    finalLabels.Add(activeParams[i]);
                 }
                 else
                 {
-                    var nextActive = activeParams.FirstOrDefault(ap => !usedActive.Contains(ap));
-                    if (!string.IsNullOrEmpty(nextActive))
-                    {
-                        finalLabels.Add(nextActive);
-                        usedActive.Add(nextActive);
-                    }
-                    else if (!string.IsNullOrEmpty(segLbl))
-                    {
-                        finalLabels.Add(segLbl);
-                    }
-                    else
-                    {
-                        finalLabels.Add(i < LegLabels.Length ? LegLabels[i] : $"L{i + 1}");
-                    }
+                    finalLabels.Add(i < LegLabels.Length ? LegLabels[i] : $"L{i + 1}");
                 }
             }
 
@@ -165,20 +187,423 @@ namespace ElementCoordinateExtractor.Services
                     var shapeFromDef = ExtractFromRebarShapeDefinition(elem, shapeName, shape);
                     if (shapeFromDef != null && shapeFromDef.Legs.Count > 0)
                     {
+                        AttachHookInfoIfPresent(elem.Document, elem, shape, shapeFromDef);
                         return shapeFromDef;
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
 
             // CÁCH 2: Fallback cho thanh thép không có RebarShape (Freeform, RebarInSystem đặc biệt...)
-            return ExtractFromInstance3DCurves(elem, shapeName, shape);
+            var fallbackShape = ExtractFromInstance3DCurves(elem, shapeName, shape);
+            if (fallbackShape != null)
+            {
+                AttachHookInfoIfPresent(elem.Document, elem, shape, fallbackShape);
+            }
+            return fallbackShape;
+        }
+
+        private static void AttachHookInfoIfPresent(Document doc, Element elem, RebarShape? shape, RebarShape2D shape2D)
+        {
+            if (elem is not Rebar rebar) return;
+
+            ElementId startHookId = rebar.GetHookTypeId(0);
+            ElementId endHookId = rebar.GetHookTypeId(1);
+
+            if (startHookId == ElementId.InvalidElementId && endHookId == ElementId.InvalidElementId)
+            {
+                return;
+            }
+
+            ISet<ElementId>? startHookLenParams = null;
+            ISet<ElementId>? startHookTangentLenParams = null;
+            ISet<ElementId>? endHookLenParams = null;
+            ISet<ElementId>? endHookTangentLenParams = null;
+
+            try
+            {
+                rebar.GetOverridableHookParameters(
+                    out startHookLenParams,
+                    out startHookTangentLenParams,
+                    out endHookLenParams,
+                    out endHookTangentLenParams);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("GetOverridableHookParameters error: " + ex.ToString());
+            }
+
+            var barType = doc.GetElement(rebar.GetTypeId()) as RebarBarType;
+
+            // Helper xÃ¡c Ä‘á»‹nh orientation Left/Right Ä‘a phiÃªn báº£n Revit (2025, 2026, 2027)
+            string GetHookOrientationCrossVersion(int end)
+            {
+                try
+                {
+                    // Revit 2026+: GetTerminationOrientation(int)
+                    var mTerm = typeof(Rebar).GetMethod("GetTerminationOrientation", new[] { typeof(int) });
+                    if (mTerm != null)
+                    {
+                        var val = mTerm.Invoke(rebar, new object[] { end });
+                        if (val != null)
+                        {
+                            return val.ToString()?.Contains("Left") == true ? "Left" : "Right";
+                        }
+                    }
+
+                    // Revit 2025-: GetHookOrientation(int)
+                    var mHook = typeof(Rebar).GetMethod("GetHookOrientation", new[] { typeof(int) });
+                    if (mHook != null)
+                    {
+                        var val = mHook.Invoke(rebar, new object[] { end });
+                        if (val != null)
+                        {
+                            return val.ToString()?.Contains("Left") == true ? "Left" : "Right";
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("Reflection hook orient error: " + ex.ToString());
+                }
+
+                // Fallback qua parameter
+                try
+                {
+                    string pName = (end == 0) ? "Start of Bar" : "End of Bar";
+                    var p = rebar.LookupParameter(pName)
+                         ?? rebar.LookupParameter(end == 0 ? "Hook Orientation at Start" : "Hook Orientation at End");
+                    if (p != null && p.HasValue)
+                    {
+                        return (p.AsInteger() == 1) ? "Left" : "Right";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine("Parameter orient error: " + ex.ToString());
+                }
+
+                return "Right";
+            }
+
+            (string label, double valMm) GetParamInfo(ISet<ElementId>? paramIds)
+            {
+                if (paramIds == null || paramIds.Count == 0) return ("", 0.0);
+                foreach (var pId in paramIds)
+                {
+                    if (pId == null || pId == ElementId.InvalidElementId) continue;
+                    
+                    var pElem = doc.GetElement(pId);
+                    string pName = pElem?.Name ?? "";
+                    
+                    if (string.IsNullOrEmpty(pName))
+                    {
+                        foreach (Parameter p in rebar.Parameters)
+                        {
+                            if (p.Id == pId)
+                            {
+                                pName = p.Definition?.Name ?? "";
+                                if (p.StorageType == StorageType.Double && p.HasValue)
+                                {
+                                    return (pName, Math.Round(p.AsDouble() * 304.8));
+                                }
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(pName))
+                    {
+                        var p = rebar.LookupParameter(pName) ?? (shape != null ? shape.LookupParameter(pName) : null);
+                        double vMm = (p != null && p.StorageType == StorageType.Double && p.HasValue)
+                            ? Math.Round(p.AsDouble() * 304.8)
+                            : 0.0;
+                        return (pName, vMm);
+                    }
+                }
+                return ("", 0.0);
+            }
+
+            // 1. START HOOK
+            if (startHookId != ElementId.InvalidElementId)
+            {
+                var hookType = doc.GetElement(startHookId) as RebarHookType;
+                double angleRad = hookType != null ? hookType.HookAngle : Math.PI;
+                string orientStr = GetHookOrientationCrossVersion(0);
+
+                var (label, lenMm) = GetParamInfo(startHookTangentLenParams);
+                if (string.IsNullOrEmpty(label))
+                {
+                    var (lbl2, len2) = GetParamInfo(startHookLenParams);
+                    label = lbl2;
+                    if (lenMm < 1.0) lenMm = len2;
+                }
+
+                if (lenMm < 1.0 && barType != null)
+                {
+                    try
+                    {
+                        lenMm = Math.Round(barType.GetHookTangentLength(startHookId) * 304.8);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine("GetHookTangentLength error: " + ex.ToString());
+                    }
+                }
+
+                if (string.IsNullOrEmpty(label))
+                {
+                    var usedLabels = new HashSet<string>(shape2D.Legs.Select(l => l.Label), StringComparer.OrdinalIgnoreCase);
+                    foreach (var c in LegLabels)
+                    {
+                        if (!usedLabels.Contains(c))
+                        {
+                            label = c;
+                            break;
+                        }
+                    }
+                }
+
+                shape2D.StartHook = new RebarHookInfo
+                {
+                    HasHook = true,
+                    HookAngleRad = angleRad,
+                    Orientation = orientStr,
+                    Label = label,
+                    LengthMm = lenMm > 1.0 ? lenMm : 115.0
+                };
+            }
+
+            // 2. END HOOK
+            if (endHookId != ElementId.InvalidElementId)
+            {
+                var hookType = doc.GetElement(endHookId) as RebarHookType;
+                double angleRad = hookType != null ? hookType.HookAngle : Math.PI;
+                string orientStr = GetHookOrientationCrossVersion(1);
+
+                var (label, lenMm) = GetParamInfo(endHookTangentLenParams);
+                if (string.IsNullOrEmpty(label))
+                {
+                    var (lbl2, len2) = GetParamInfo(endHookLenParams);
+                    label = lbl2;
+                    if (lenMm < 1.0) lenMm = len2;
+                }
+
+                if (lenMm < 1.0 && barType != null)
+                {
+                    try
+                    {
+                        lenMm = Math.Round(barType.GetHookTangentLength(endHookId) * 304.8);
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine("GetHookTangentLength error: " + ex.ToString());
+                    }
+                }
+
+                if (string.IsNullOrEmpty(label))
+                {
+                    var usedLabels = new HashSet<string>(shape2D.Legs.Select(l => l.Label), StringComparer.OrdinalIgnoreCase);
+                    if (shape2D.StartHook != null && !string.IsNullOrEmpty(shape2D.StartHook.Label))
+                    {
+                        usedLabels.Add(shape2D.StartHook.Label);
+                    }
+                    foreach (var c in LegLabels)
+                    {
+                        if (!usedLabels.Contains(c))
+                        {
+                            label = c;
+                            break;
+                        }
+                    }
+                }
+
+                shape2D.EndHook = new RebarHookInfo
+                {
+                    HasHook = true,
+                    HookAngleRad = angleRad,
+                    Orientation = orientStr,
+                    Label = label,
+                    LengthMm = lenMm > 1.0 ? lenMm : 115.0
+                };
+            }
+        }
+        private static RebarShape2D? ExtractFromRebarShapeDefinitionByArc(Element elem, string shapeName, RebarShape? shape, RebarShapeDefinitionByArc? arcDef)
+        {
+            Document doc = elem.Document;
+            IList<Curve>? browserCurves = null;
+            if (shape != null)
+            {
+                try
+                {
+                    browserCurves = shape.GetCurvesForBrowser();
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+            }
+
+            Arc? mainArc = null;
+            if (browserCurves != null)
+            {
+                foreach (var c in browserCurves)
+                {
+                    if (c is Arc a)
+                    {
+                        mainArc = a;
+                        break;
+                    }
+                }
+            }
+
+            if (mainArc == null && elem is Rebar r)
+            {
+                try
+                {
+                    var cList = r.GetCenterlineCurves(false, false, true, MultiplanarOption.IncludeOnlyPlanarCurves, 0);
+                    if (cList != null)
+                    {
+                        foreach (var c in cList)
+                        {
+                            if (c is Arc a)
+                            {
+                                mainArc = a;
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+            }
+
+            if (mainArc == null)
+            {
+                var fbCurves = GetCenterlineCurvesWithFallbacks(elem, shape);
+                if (fbCurves != null)
+                {
+                    foreach (var c in fbCurves)
+                    {
+                        if (c is Arc a)
+                        {
+                            mainArc = a;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            double rMm = 0;
+            double aMm = 0;
+            string primaryLabel = "A";
+
+            // Đọc tham số bán kính R
+            var pR = elem.LookupParameter("R") ?? shape?.LookupParameter("R")
+                  ?? elem.LookupParameter("Radius") ?? shape?.LookupParameter("Radius");
+            if (pR != null && pR.HasValue && pR.StorageType == StorageType.Double)
+            {
+                rMm = Math.Round(pR.AsDouble() * 304.8);
+            }
+
+            // Đọc tham số chiều dài cung A
+            var pA = elem.LookupParameter("A") ?? shape?.LookupParameter("A")
+                  ?? elem.LookupParameter("Arc Length") ?? shape?.LookupParameter("Arc Length");
+            if (pA != null && pA.HasValue && pA.StorageType == StorageType.Double)
+            {
+                aMm = Math.Round(pA.AsDouble() * 304.8);
+                primaryLabel = "A";
+            }
+            else if (rMm > 1.0)
+            {
+                primaryLabel = "R";
+            }
+
+            if (mainArc != null)
+            {
+                XYZ center3D = mainArc.Center;
+                XYZ p0_3D = mainArc.GetEndPoint(0);
+                XYZ p1_3D = mainArc.GetEndPoint(1);
+                double lengthMm = aMm > 1.0 ? aMm : Math.Round(mainArc.Length * 304.8);
+                double radiusMm = rMm > 1.0 ? rMm : Math.Round(mainArc.Radius * 304.8);
+
+                var center = new RebarPoint2D(center3D.X * 304.8, center3D.Y * 304.8);
+                var p0 = new RebarPoint2D(p0_3D.X * 304.8, p0_3D.Y * 304.8);
+                var p1 = new RebarPoint2D(p1_3D.X * 304.8, p1_3D.Y * 304.8);
+
+                double v0x = p0.X - center.X;
+                double v0y = p0.Y - center.Y;
+
+                double startAngle = Math.Atan2(v0y, v0x);
+                double sweepAngle = mainArc.IsClosed ? (2 * Math.PI) : (mainArc.Radius > 1e-4 ? (mainArc.Length / mainArc.Radius) : Math.PI);
+
+                var leg = new RebarLeg2D
+                {
+                    Index = 1,
+                    Label = primaryLabel,
+                    Start = p0,
+                    End = p1,
+                    LengthMm = lengthMm,
+                    DisplayScaleFactor = 1.0,
+                    IsArc = true,
+                    Center = center,
+                    RadiusMm = radiusMm,
+                    StartAngleRad = startAngle,
+                    SweepAngleRad = sweepAngle,
+                    IsClockwise = false
+                };
+
+                return new RebarShape2D
+                {
+                    ShapeName = shapeName,
+                    Legs = new List<RebarLeg2D> { leg },
+                    Width = Math.Max(radiusMm * 2, 100.0),
+                    Height = Math.Max(radiusMm, 100.0),
+                    DefaultHorizontalLegIndex = 0
+                };
+            }
+            else
+            {
+                double radiusMm = rMm > 1.0 ? rMm : 1000.0;
+                double lengthMm = aMm > 1.0 ? aMm : Math.Round(Math.PI * radiusMm);
+
+                var center = new RebarPoint2D(radiusMm, 0);
+                var p0 = new RebarPoint2D(0, 0);
+                var p1 = new RebarPoint2D(radiusMm * 2, 0);
+
+                var leg = new RebarLeg2D
+                {
+                    Index = 1,
+                    Label = primaryLabel,
+                    Start = p0,
+                    End = p1,
+                    LengthMm = lengthMm,
+                    DisplayScaleFactor = 1.0,
+                    IsArc = true,
+                    Center = center,
+                    RadiusMm = radiusMm,
+                    StartAngleRad = Math.PI,
+                    SweepAngleRad = Math.PI,
+                    IsClockwise = false
+                };
+
+                return new RebarShape2D
+                {
+                    ShapeName = shapeName,
+                    Legs = new List<RebarLeg2D> { leg },
+                    Width = radiusMm * 2,
+                    Height = radiusMm,
+                    DefaultHorizontalLegIndex = 0
+                };
+            }
         }
 
         private static RebarShape2D? ExtractFromRebarShapeDefinition(Element elem, string shapeName, RebarShape shape)
         {
             Document doc = elem.Document;
-            var segDef = shape.GetRebarShapeDefinition() as RebarShapeDefinitionBySegments;
+            var shapeDef = shape.GetRebarShapeDefinition();
+            if (shapeDef is RebarShapeDefinitionByArc arcDef)
+            {
+                return ExtractFromRebarShapeDefinitionByArc(elem, shapeName, shape, arcDef);
+            }
+
+            var segDef = shapeDef as RebarShapeDefinitionBySegments;
             int majorSegmentIndex = segDef?.MajorSegmentIndex ?? 0;
 
             // 1. Thu thập các tham số kích thước thực tế có giá trị > 0 trên thanh thép / shape (ví dụ A=736, C=740)
@@ -197,7 +622,7 @@ namespace ElementCoordinateExtractor.Services
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
 
             // 2. Lấy 2D curves chuẩn từ GetCurvesForBrowser() của RebarShape
@@ -206,27 +631,38 @@ namespace ElementCoordinateExtractor.Services
             {
                 browserCurves = shape.GetCurvesForBrowser();
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
             if (browserCurves == null || browserCurves.Count == 0) return null;
 
-            // Tách các đoạn thẳng chính (Lines)
-            var straightLines = new List<Line>();
+            // Thu thập đầy đủ các curve (cả Line và Arc) để bảo toàn 100% hình học liên tục
+            var allCurves = new List<(Curve Curve, bool IsArc)>();
             foreach (var c in browserCurves)
             {
-                if (c is Line l && l.Length > 1e-4)
-                {
-                    straightLines.Add(l);
-                }
+                if (c == null || c.Length < 1e-4) continue;
+                if (c is Line l) allCurves.Add((l, false));
+                else if (c is Arc a) allCurves.Add((a, true));
             }
 
-            if (straightLines.Count == 0) return null;
+            if (allCurves.Count == 0) return null;
+
+            if (allCurves.All(c => c.IsArc))
+            {
+                var firstArc = browserCurves.OfType<Arc>().FirstOrDefault();
+                if (firstArc != null)
+                {
+                    return ExtractFromRebarShapeDefinitionByArc(elem, shapeName, shape, null);
+                }
+                return null;
+            }
+
+            var straightLines = allCurves.Where(c => !c.IsArc).Select(c => (Line)c.Curve).ToList();
 
             // 3. Lấy tên tham số cho từng đoạn (A, C...) chuẩn xác nhất
             // Đọc trực tiếp từ định nghĩa RebarShape trong bộ nhớ (cực nhanh, không làm chậm add-in)
-            var assignedLabels = GetSegmentLabelsInMemory(doc, shape, elem, straightLines.Count);
+            var assignedLabels = GetSegmentLabelsInMemory(doc, shape, elem, allCurves.Count);
 
-            if (assignedLabels.Count != straightLines.Count || assignedLabels.All(string.IsNullOrEmpty))
+            if (assignedLabels.Count != allCurves.Count || assignedLabels.All(string.IsNullOrEmpty))
             {
                 var segLabels = new List<string>();
 
@@ -269,13 +705,13 @@ namespace ElementCoordinateExtractor.Services
                             }
                         }
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 assignedLabels = new List<string>();
                 var usedActive = new HashSet<string>();
 
-                for (int i = 0; i < straightLines.Count; i++)
+                for (int i = 0; i < allCurves.Count; i++)
                 {
                     string candidate = i < segLabels.Count ? segLabels[i] : "";
                     if (!string.IsNullOrEmpty(candidate) && activeParams.Any(ap => ap.Name == candidate) && !usedActive.Contains(candidate))
@@ -288,7 +724,7 @@ namespace ElementCoordinateExtractor.Services
                     // Ghép theo chiều dài thực tế của instance (nếu có) hoặc browserCurves
                     double measuredMm = (i < realLengthsMm.Count && realLengthsMm[i] > 10.0) 
                         ? realLengthsMm[i] 
-                        : (straightLines[i].Length * 304.8);
+                        : (allCurves[i].Curve.Length * 304.8);
 
                     var bestMatch = activeParams
                         .Where(ap => !usedActive.Contains(ap.Name))
@@ -319,9 +755,10 @@ namespace ElementCoordinateExtractor.Services
             // 5. Đảm bảo có ít nhất một cạnh LUÔN LUÔN NẰM NGANG
             // Ưu tiên cạnh đã nằm ngang sẵn trong Revit family (dy = 0), hoặc MajorSegmentIndex
             int chosenHorizontalIdx = -1;
-            for (int i = 0; i < straightLines.Count; i++)
+            for (int i = 0; i < allCurves.Count; i++)
             {
-                var l = straightLines[i];
+                if (allCurves[i].IsArc) continue;
+                var l = allCurves[i].Curve;
                 if (Math.Abs(l.GetEndPoint(1).Y - l.GetEndPoint(0).Y) < 1e-3)
                 {
                     chosenHorizontalIdx = i;
@@ -332,11 +769,12 @@ namespace ElementCoordinateExtractor.Services
             double rotAngle = 0.0;
             if (chosenHorizontalIdx < 0)
             {
-                chosenHorizontalIdx = (majorSegmentIndex >= 0 && majorSegmentIndex < straightLines.Count)
+                chosenHorizontalIdx = (majorSegmentIndex >= 0 && majorSegmentIndex < allCurves.Count && !allCurves[majorSegmentIndex].IsArc)
                     ? majorSegmentIndex
-                    : 0;
+                    : allCurves.FindIndex(c => !c.IsArc);
+                if (chosenHorizontalIdx < 0) chosenHorizontalIdx = 0;
 
-                var refLine = straightLines[chosenHorizontalIdx];
+                var refLine = allCurves[chosenHorizontalIdx].Curve;
                 XYZ v = refLine.GetEndPoint(1) - refLine.GetEndPoint(0);
                 rotAngle = -Math.Atan2(v.Y, v.X);
             }
@@ -352,30 +790,38 @@ namespace ElementCoordinateExtractor.Services
 
             // 6. Tạo danh sách RebarLeg2D
             var legs = new List<RebarLeg2D>();
-            for (int i = 0; i < straightLines.Count; i++)
-            {
-                var line = straightLines[i];
-                var p0 = RotatePt(line.GetEndPoint(0), rotAngle);
-                var p1 = RotatePt(line.GetEndPoint(1), rotAngle);
 
-                string label = i < assignedLabels.Count ? assignedLabels[i] : (i < LegLabels.Length ? LegLabels[i] : $"L{i + 1}");
+
+            for (int i = 0; i < allCurves.Count; i++)
+            {
+                var item = allCurves[i];
+                var c = item.Curve;
+                var p0 = RotatePt(c.GetEndPoint(0), rotAngle);
+                var p1 = RotatePt(c.GetEndPoint(1), rotAngle);
+
+                string label = i < assignedLabels.Count 
+                    ? assignedLabels[i] 
+                    : (i < LegLabels.Length ? LegLabels[i] : $"L{i + 1}");
 
                 // Lấy kích thước thực tế mm từ parameter của Rebar element
                 double lengthMm = 0;
-                try
+                if (!string.IsNullOrEmpty(label))
                 {
-                    var p = elem.LookupParameter(label) ?? shape.LookupParameter(label);
-                    if (p != null && p.StorageType == StorageType.Double && p.HasValue)
+                    try
                     {
-                        double pValMm = Math.Round(p.AsDouble() * 304.8);
-                        if (pValMm > 1.0) lengthMm = pValMm;
+                        var p = elem.LookupParameter(label) ?? shape.LookupParameter(label);
+                        if (p != null && p.StorageType == StorageType.Double && p.HasValue)
+                        {
+                            double pValMm = Math.Round(p.AsDouble() * 304.8);
+                            if (pValMm > 1.0) lengthMm = pValMm;
+                        }
                     }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
-                catch { }
 
                 if (lengthMm < 1.0)
                 {
-                    lengthMm = Math.Round(line.Length * 304.8);
+                    lengthMm = Math.Round(c.Length * 304.8);
                 }
 
                 legs.Add(new RebarLeg2D
@@ -385,7 +831,8 @@ namespace ElementCoordinateExtractor.Services
                     Start = p0,
                     End = p1,
                     LengthMm = lengthMm,
-                    DisplayScaleFactor = 1.0
+                    DisplayScaleFactor = 1.0,
+                    IsArc = item.IsArc
                 });
             }
 
@@ -404,12 +851,15 @@ namespace ElementCoordinateExtractor.Services
             double h = legs.Max(l => Math.Max(l.Start.Y, l.End.Y));
 
             int defaultHIdx = chosenHorizontalIdx >= 0 ? chosenHorizontalIdx : 0;
-            for (int i = 0; i < legs.Count; i++)
+            if (chosenHorizontalIdx < 0)
             {
-                if (legs[i].Label == "C")
+                for (int i = 0; i < legs.Count; i++)
                 {
-                    defaultHIdx = i;
-                    break;
+                    if (legs[i].Label == "B")
+                    {
+                        defaultHIdx = i;
+                        break;
+                    }
                 }
             }
 
@@ -427,6 +877,16 @@ namespace ElementCoordinateExtractor.Services
         {
             IList<Curve>? curves = GetCenterlineCurvesWithFallbacks(elem, shape);
 
+            if (curves != null && curves.Count > 0)
+            {
+                var arc = curves.OfType<Arc>().FirstOrDefault();
+                if (arc != null && curves.All(c => c is Arc))
+                {
+                    var arcShape = ExtractFromRebarShapeDefinitionByArc(elem, shapeName, shape, null);
+                    if (arcShape != null) return arcShape;
+                }
+            }
+
             // 1. Thu thập danh sách điểm 3D liên tiếp dọc theo tim thép
             var pts3D = new List<XYZ>();
 
@@ -437,7 +897,7 @@ namespace ElementCoordinateExtractor.Services
                     if (c == null) continue;
 
                     IList<XYZ>? sampled = null;
-                    try { sampled = c.Tessellate(); } catch { }
+                    try { sampled = c.Tessellate(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                     if (sampled != null && sampled.Count > 0)
                     {
@@ -581,7 +1041,7 @@ namespace ElementCoordinateExtractor.Services
                         activeParamNames.Add(label);
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
 
             var legs = new List<RebarLeg2D>();
@@ -612,7 +1072,7 @@ namespace ElementCoordinateExtractor.Services
                         if (pValMm > 1.0) lengthMm = pValMm;
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                 legs.Add(new RebarLeg2D
                 {
@@ -641,13 +1101,23 @@ namespace ElementCoordinateExtractor.Services
             double width2D = Math.Max(pts2D.Max(p => p.X), 0.1);
             double height2D = Math.Max(pts2D.Max(p => p.Y), 0.0);
 
+            int defaultHIdx = 0;
+            for (int i = 0; i < legs.Count; i++)
+            {
+                if (legs[i].Label == "B")
+                {
+                    defaultHIdx = i;
+                    break;
+                }
+            }
+
             return new RebarShape2D
             {
                 ShapeName = shapeName,
                 Legs = legs,
                 Width = width2D,
                 Height = height2D,
-                DefaultHorizontalLegIndex = 0
+                DefaultHorizontalLegIndex = defaultHIdx
             };
         }
 
@@ -664,7 +1134,7 @@ namespace ElementCoordinateExtractor.Services
                     if (def != null && !string.IsNullOrEmpty(def.Name)) return def.Name;
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
             // 2. Thử tìm trên shape
             try
@@ -674,7 +1144,7 @@ namespace ElementCoordinateExtractor.Services
                     if (p.Id == paramId) return p.Definition?.Name ?? string.Empty;
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
             // 3. Thử tìm trên elem (Rebar instance)
             try
@@ -684,7 +1154,7 @@ namespace ElementCoordinateExtractor.Services
                     if (p.Id == paramId) return p.Definition?.Name ?? string.Empty;
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
             // 4. Thử kiểm tra BuiltInParameter nếu paramId là số âm
             try
@@ -695,7 +1165,7 @@ namespace ElementCoordinateExtractor.Services
                     return LabelUtils.GetLabelFor(bip);
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
             return string.Empty;
         }
@@ -721,45 +1191,45 @@ namespace ElementCoordinateExtractor.Services
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                 // Thử cách 1: Planar curves với suppressBendRadius = true
                 try
                 {
                     curves = rebar.GetCenterlineCurves(false, false, true, MultiplanarOption.IncludeOnlyPlanarCurves, barPos);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                 // Thử cách 2: Planar curves với suppressBendRadius = false
                 if (curves == null || curves.Count == 0)
                 {
-                    try { curves = rebar.GetCenterlineCurves(false, false, false, MultiplanarOption.IncludeOnlyPlanarCurves, barPos); } catch { }
+                    try { curves = rebar.GetCenterlineCurves(false, false, false, MultiplanarOption.IncludeOnlyPlanarCurves, barPos); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 // Thử cách 3: Tất cả curves (hỗ trợ cả thanh thép 3D / multiplanar)
                 if (curves == null || curves.Count == 0)
                 {
-                    try { curves = rebar.GetCenterlineCurves(false, false, true, (MultiplanarOption)1, barPos); } catch { }
+                    try { curves = rebar.GetCenterlineCurves(false, false, true, (MultiplanarOption)1, barPos); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 // Thử cách 4: Include All với suppressBendRadius = false
                 if (curves == null || curves.Count == 0)
                 {
-                    try { curves = rebar.GetCenterlineCurves(false, false, false, (MultiplanarOption)1, barPos); } catch { }
+                    try { curves = rebar.GetCenterlineCurves(false, false, false, (MultiplanarOption)1, barPos); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 // Thử cách 5: TransformedCenterlineCurves
                 if (curves == null || curves.Count == 0)
                 {
-                    try { curves = rebar.GetTransformedCenterlineCurves(false, false, false, (MultiplanarOption)1, barPos); } catch { }
+                    try { curves = rebar.GetTransformedCenterlineCurves(false, false, false, (MultiplanarOption)1, barPos); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
             }
             else if (elem is RebarInSystem rebarInSystem)
             {
-                try { curves = rebarInSystem.GetCenterlineCurves(false, false, true); } catch { }
+                try { curves = rebarInSystem.GetCenterlineCurves(false, false, true); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 if (curves == null || curves.Count == 0)
                 {
-                    try { curves = rebarInSystem.GetCenterlineCurves(false, false, false); } catch { }
+                    try { curves = rebarInSystem.GetCenterlineCurves(false, false, false); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
             }
 
@@ -770,7 +1240,7 @@ namespace ElementCoordinateExtractor.Services
                 {
                     curves = shape.GetCurvesForBrowser();
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
 
             // Thử cách 7: Lấy từ Geometry của Element (hỗ trợ Freeform Rebars)
@@ -787,7 +1257,7 @@ namespace ElementCoordinateExtractor.Services
                         if (foundCurves.Count > 0) curves = foundCurves;
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
 
             return curves;

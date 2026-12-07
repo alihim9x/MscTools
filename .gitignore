@@ -361,3 +361,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Local test models and reference drawings (large / project data)
+*.rvt
+example/*.pdf

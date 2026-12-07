@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
@@ -14,7 +14,7 @@ namespace ElementCoordinateExtractor.Services
 
         public bool IsSyncing { get; set; }
         public DateTime SyncStartTime { get; set; }
-        public bool AutoPopupEnabled { get; set; } = true;
+        public bool AutoPopupEnabled { get; set; } = false;
         public bool HasSyncedAtLeastOnce { get; set; } = false;
 
         public HashSet<ElementId> AddedIds { get; } = new();
@@ -25,6 +25,14 @@ namespace ElementCoordinateExtractor.Services
         public DateTime LastSyncTime { get; private set; }
         public string LastSyncUser { get; private set; } = string.Empty;
         public string LastSavedLogPath { get; private set; } = string.Empty;
+
+        public void SetCachedSyncItems(List<SyncChangeItem> items, DateTime syncTime, string syncUser)
+        {
+            LastSyncItems = items ?? new List<SyncChangeItem>();
+            LastSyncTime = syncTime;
+            LastSyncUser = syncUser;
+            HasSyncedAtLeastOnce = true;
+        }
 
         public void StartSyncSession()
         {
@@ -95,7 +103,7 @@ namespace ElementCoordinateExtractor.Services
                         creator = string.IsNullOrWhiteSpace(info.Creator) ? currentUser : info.Creator;
                         lastChangedBy = string.IsNullOrWhiteSpace(info.LastChangedBy) ? creator : info.LastChangedBy;
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 bool isColleague = !string.Equals(lastChangedBy, currentUser, StringComparison.OrdinalIgnoreCase);
@@ -133,7 +141,7 @@ namespace ElementCoordinateExtractor.Services
                         creator = string.IsNullOrWhiteSpace(info.Creator) ? "Unknown" : info.Creator;
                         lastChangedBy = string.IsNullOrWhiteSpace(info.LastChangedBy) ? currentUser : info.LastChangedBy;
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 bool isColleague = !string.Equals(lastChangedBy, currentUser, StringComparison.OrdinalIgnoreCase);

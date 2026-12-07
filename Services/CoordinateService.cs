@@ -142,7 +142,31 @@ namespace ElementCoordinateExtractor.Services
                 if (inst.Location is LocationPoint locPt)
                 {
                     rawPoint = locPt.Point;
-                    rotationDeg = locPt.Rotation * (180.0 / Math.PI);
+                    try
+                    {
+                        rotationDeg = locPt.Rotation * (180.0 / Math.PI);
+                    }
+                    catch
+                    {
+                        // Một số Family (Face-based, MEP fittings, 3D points...) không hỗ trợ xoay quanh trục Z qua LocationPoint.Rotation
+                        try
+                        {
+                            var facing = inst.FacingOrientation;
+                            if (facing != null && (Math.Abs(facing.X) > 1e-6 || Math.Abs(facing.Y) > 1e-6))
+                            {
+                                rotationDeg = Math.Atan2(facing.Y, facing.X) * (180.0 / Math.PI);
+                                if (rotationDeg < 0) rotationDeg += 360.0;
+                            }
+                            else
+                            {
+                                rotationDeg = 0.0;
+                            }
+                        }
+                        catch
+                        {
+                            rotationDeg = 0.0;
+                        }
+                    }
                     geomType = "Point";
                 }
                 else if (inst.Location is LocationCurve locCurve)
@@ -152,9 +176,16 @@ namespace ElementCoordinateExtractor.Services
                     var pt1 = curve.GetEndPoint(1);
                     rawPoint = (pt0 + pt1) * 0.5; // Lấy trung điểm (Midpoint)
                     
-                    XYZ direction = (pt1 - pt0).Normalize();
-                    rotationDeg = Math.Atan2(direction.Y, direction.X) * (180.0 / Math.PI);
-                    if (rotationDeg < 0) rotationDeg += 360.0;
+                    try
+                    {
+                        XYZ direction = (pt1 - pt0).Normalize();
+                        rotationDeg = Math.Atan2(direction.Y, direction.X) * (180.0 / Math.PI);
+                        if (rotationDeg < 0) rotationDeg += 360.0;
+                    }
+                    catch
+                    {
+                        rotationDeg = 0.0;
+                    }
                     
                     geomType = "Curve (Midpoint)";
                 }

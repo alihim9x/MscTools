@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -98,6 +98,130 @@ namespace ElementCoordinateExtractor.Services
             }
         }
 
+        public static (List<SyncChangeItem> items, DateTime syncTime, string syncUser) LoadLatestSyncFromLog(Document doc)
+        {
+            var result = new List<SyncChangeItem>();
+            DateTime lastTime = DateTime.MinValue;
+            string lastUser = string.Empty;
+
+            try
+            {
+                string dir = GetLogDirectory(doc);
+                string safeDocName = GetSafeFileName(doc.Title);
+                string filePath = Path.Combine(dir, $"Sync_Audit_{safeDocName}.csv");
+
+                if (!File.Exists(filePath))
+                {
+                    return (result, lastTime, lastUser);
+                }
+
+                var lines = File.ReadAllLines(filePath, Encoding.UTF8);
+                if (lines.Length <= 1) return (result, lastTime, lastUser);
+
+                // Tìm timestamp của đợt sync gần nhất (từ cuối file ngược lên)
+                string? targetTimestamp = null;
+                for (int i = lines.Length - 1; i >= 1; i--)
+                {
+                    string line = lines[i].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var parts = ParseCsvLine(line);
+                    if (parts.Count >= 4)
+                    {
+                        targetTimestamp = parts[0];
+                        lastUser = parts[1];
+                        if (DateTime.TryParse(targetTimestamp, out var dt))
+                        {
+                            lastTime = dt;
+                        }
+                        break;
+                    }
+                }
+
+                if (string.IsNullOrEmpty(targetTimestamp))
+                {
+                    return (result, lastTime, lastUser);
+                }
+
+                // Thu thập tất cả các dòng thuộc đợt sync này
+                for (int i = lines.Length - 1; i >= 1; i--)
+                {
+                    string line = lines[i].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var parts = ParseCsvLine(line);
+                    if (parts.Count >= 10 && parts[0] == targetTimestamp)
+                    {
+                        if (long.TryParse(parts[2], out long elemId))
+                        {
+                            Enum.TryParse<SyncChangeType>(parts[3], true, out var changeType);
+
+                            result.Add(new SyncChangeItem
+                            {
+                                ElementId = elemId,
+                                ChangeType = changeType,
+                                CategoryName = parts[4],
+                                ElementName = parts[5],
+                                TypeName = parts[6],
+                                LastChangedBy = parts[7],
+                                Creator = parts[8],
+                                LevelName = parts[9],
+                                IsChangedByColleague = parts.Count > 10 && string.Equals(parts[10], "Yes", StringComparison.OrdinalIgnoreCase)
+                            });
+                        }
+                    }
+                    else if (parts.Count > 0 && parts[0] != targetTimestamp && result.Count > 0)
+                    {
+                        // Đã đọc hết đợt sync này
+                        break;
+                    }
+                }
+
+                result.Reverse();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[SyncLogService] Lỗi đọc log: {ex.Message}");
+            }
+
+            return (result, lastTime, lastUser);
+        }
+
+        private static List<string> ParseCsvLine(string line)
+        {
+            var result = new List<string>();
+            bool inQuotes = false;
+            var cur = new StringBuilder();
+
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (c == '"')
+                {
+                    if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                    {
+                        cur.Append('"');
+                        i++;
+                    }
+                    else
+                    {
+                        inQuotes = !inQuotes;
+                    }
+                }
+                else if (c == ',' && !inQuotes)
+                {
+                    result.Add(cur.ToString());
+                    cur.Clear();
+                }
+                else
+                {
+                    cur.Append(c);
+                }
+            }
+            result.Add(cur.ToString());
+            return result;
+        }
+
         public static void OpenLogFolder(Document doc)
         {
             try
@@ -112,7 +236,7 @@ namespace ElementCoordinateExtractor.Services
                     });
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
         }
 
         private static string GetSafeFileName(string name)

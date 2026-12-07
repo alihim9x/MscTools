@@ -82,7 +82,7 @@ Dự án tích hợp bộ công cụ chuyên dụng trong cùng một Add-in Rev
 
 Bộ cài đặt chuyên dụng đã được đóng gói sẵn trong thư mục [`release/`](file:///c:/Users/924002/OneDrive%20-%20Haskoning/Desktop/Addin%20Revit/release/):
 
-- **Chương trình cài đặt giao diện đồ họa**: [`release/BIM_Tools_Setup.exe`](file:///c:/Users/924002/OneDrive%20-%20Haskoning/Desktop/Addin%20Revit/release/BIM_Tools_Setup.exe) (hoặc chạy [`release/Install_Quick.bat`](file:///c:/Users/924002/OneDrive%20-%20Haskoning/Desktop/Addin%20Revit/release/Install_Quick.bat))
+- **Chương trình cài đặt giao diện đồ họa**: [`release/MscToolsInstaller.exe`](file:///c:/Users/924002/OneDrive%20-%20Haskoning/Desktop/Addin%20Revit/release/MscToolsInstaller.exe) (hoặc chạy [`release/Install_Quick.bat`](file:///c:/Users/924002/OneDrive%20-%20Haskoning/Desktop/Addin%20Revit/release/Install_Quick.bat))
 - **Script cài đặt dòng lệnh**: [`release/Deploy_Script.ps1`](file:///c:/Users/924002/OneDrive%20-%20Haskoning/Desktop/Addin%20Revit/release/Deploy_Script.ps1)
 
 ### Tính năng của Bộ Cài Đặt:
@@ -102,8 +102,8 @@ Dự án được cấu hình để tự động biên dịch và triển khai �
 
 | Phiên bản Revit | .NET Runtime | Đường dẫn Output DLL | File Cài Đặt .addin |
 | :--- | :--- | :--- | :--- |
-| **Revit 2025** | .NET 10 | `bin/2025/Debug/ElementCoordinateExtractor.dll` | `%APPDATA%\Autodesk\Revit\Addins\2025\` |
-| **Revit 2027** | .NET 10 | `bin/2027/Debug/ElementCoordinateExtractor.dll` | `%APPDATA%\Autodesk\Revit\Addins\2027\` |
+| **Revit 2025** | .NET 10 | `bin/2025/Debug/MscTool.dll` | `%APPDATA%\Autodesk\Revit\Addins\2025\` |
+| **Revit 2027** | .NET 10 | `bin/2027/Debug/MscTool.dll` | `%APPDATA%\Autodesk\Revit\Addins\2027\` |
 
 Khi bạn nhấn **Build Solution** (`Ctrl + Shift + B`) hoặc chạy lệnh `dotnet build`:
 - Cả hai phiên bản **2025** và **2027** đều được biên dịch tự động.

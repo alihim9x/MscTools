@@ -1,0 +1,179 @@
+<Window x:Class="ElementCoordinateExtractor.Views.FenderPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Fender Downstand – Preview hình học (B0)"
+        Width="1560" Height="940" MinWidth="1100" MinHeight="700"
+        WindowStartupLocation="CenterScreen"
+        Background="#F3F5F8" FontFamily="Segoe UI" FontSize="12">
+    <Window.Resources>
+        <Style x:Key="PanelBorder" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#D0D5DB"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="3"/>
+        </Style>
+        <Style x:Key="PanelHeader" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#1F4E79"/>
+            <Setter Property="Margin" Value="8,6,8,4"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="390" MinWidth="280"/>
+            <ColumnDefinition Width="6"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- ===== CỘT TRÁI: thông tin + danh sách mặt cắt ===== -->
+        <Grid Grid.Column="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <TextBlock x:Name="HostTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="2,0,0,6"/>
+
+            <DockPanel Grid.Row="1" Margin="2,6,0,4">
+                <TextBlock Text="Mặt cắt" FontWeight="SemiBold" Foreground="#1F4E79"/>
+                <TextBlock x:Name="SectionCountText" Foreground="#666" Margin="8,0,0,0"/>
+            </DockPanel>
+
+            <ListBox Grid.Row="2" x:Name="SectionList" DisplayMemberPath="DisplayText"
+                     SelectionChanged="SectionList_SelectionChanged" KeyDown="SectionList_KeyDown" BorderBrush="#D0D5DB"/>
+
+            <StackPanel Grid.Row="3" Margin="0,8,0,0">
+                <GroupBox Header="Thêm mặt cắt" Padding="6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="80"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <ComboBox x:Name="AxisCombo" SelectedIndex="0" Margin="0,0,6,0">
+                            <ComboBoxItem Content="Cắt ngang – cách đầu trái (mm)"/>
+                            <ComboBoxItem Content="Cắt dọc – cách mặt trước (mm)"/>
+                            <ComboBoxItem Content="Mặt bằng – cao từ đáy (mm)"/>
+                        </ComboBox>
+                        <TextBox Grid.Column="1" x:Name="PositionBox" VerticalContentAlignment="Center" Margin="0,0,6,0"/>
+                        <Button Grid.Column="2" Content="Thêm" Click="AddSection_Click" Margin="0"/>
+                        <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button Content="Xoá mặt cắt đang chọn (Delete)" Click="RemoveSection_Click"/>
+                            <Button x:Name="RestoreSectionsButton" Content="Khôi phục mặt cắt tự động"
+                                    Click="RestoreSections_Click" IsEnabled="False"/>
+                        </StackPanel>
+                    </Grid>
+                </GroupBox>
+                <GroupBox Header="Cover (dữ liệu riêng của tool)" Padding="6" Margin="0,6,0,0">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Cover chung (mm):" Width="110" VerticalAlignment="Center"/>
+                            <TextBox x:Name="DefaultCoverBox" Width="60" VerticalContentAlignment="Center" Margin="0,0,6,0"/>
+                            <Button Content="Áp dụng" Click="ApplyDefaultCover_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="SelectedFaceText" Margin="0,8,0,2" TextWrapping="Wrap" FontWeight="SemiBold"
+                                   Text="Mặt đang chọn: (bấm chuột trái vào một mặt trên 3D)"/>
+                        <StackPanel Orientation="Horizontal" x:Name="FaceCoverRow" IsEnabled="False">
+                            <TextBlock Text="Cover riêng (mm):" Width="110" VerticalAlignment="Center"/>
+                            <TextBox x:Name="FaceCoverBox" Width="60" VerticalContentAlignment="Center" Margin="0,0,6,0"/>
+                            <Button Content="Áp dụng" Click="ApplyFaceCover_Click"/>
+                            <Button Content="Về cover chung" Click="ResetFaceCover_Click"/>
+                        </StackPanel>
+                        <TextBlock Text="Mặt có cover riêng:" Margin="0,8,0,2" Foreground="#555"/>
+                        <ListBox x:Name="OverrideList" Height="80" DisplayMemberPath="Display" BorderBrush="#D0D5DB"
+                                 SelectionChanged="OverrideList_SelectionChanged"/>
+                        <TextBlock Margin="0,4,0,0" Foreground="#777" TextWrapping="Wrap"
+                                   Text="Mặt vát và mặt cong (lỗ bu lông) không chọn được. Đóng cửa sổ là mất cover riêng."/>
+                    </StackPanel>
+                </GroupBox>
+                <GroupBox Header="Hiển thị" Padding="6" Margin="0,6,0,0">
+                    <StackPanel>
+                        <CheckBox x:Name="ShowAllPlanesCheck" Content="Hiện tất cả mặt phẳng cắt trong 3D"
+                                  Checked="ShowAllPlanes_Changed" Unchecked="ShowAllPlanes_Changed"/>
+                        <Button Content="Đảo mặt trước / sau" HorizontalAlignment="Left" Margin="0,6,0,0" Click="FlipFront_Click"/>
+                    </StackPanel>
+                </GroupBox>
+            </StackPanel>
+        </Grid>
+
+        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+        <!-- ===== CỘT PHẢI: 3D + hình 2D ===== -->
+        <Grid Grid.Column="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="5*"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="4*"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Style="{StaticResource PanelBorder}">
+                <Grid>
+                    <Border x:Name="Viewport3DHost"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8">
+                        <TextBlock Text="3D" FontWeight="SemiBold" Foreground="#1F4E79" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <Button Content="Góc nhìn mặc định" Click="DefaultView_Click"/>
+                        <Button Content="Zoom vừa khối" Click="ZoomExtents_Click"/>
+                    </StackPanel>
+                    <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Foreground="#777"
+                               Text="Chuột trái: chọn mặt để sửa cover · Chuột phải hoặc Shift + chuột giữa: xoay · Chuột giữa: pan · Lăn chuột: zoom ·Đỏ = chiều dài · Xanh lá = mặt trước (fender) · Xanh dương = lên"/>
+                </Grid>
+            </Border>
+
+            <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="6"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="6"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource PanelBorder}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource PanelHeader}" Text="Mặt đứng – nhìn từ mặt trước (cạnh khuất cũng hiện)"/>
+                        <Canvas x:Name="ElevationCanvas" ClipToBounds="True" Background="White" SizeChanged="Canvas_SizeChanged"/>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource PanelBorder}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource PanelHeader}" Text="Mặt bằng – nhìn từ trên (mặt trước ở dưới)"/>
+                        <Canvas x:Name="PlanCanvas" ClipToBounds="True" Background="White" SizeChanged="Canvas_SizeChanged"/>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="4" Style="{StaticResource PanelBorder}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top">
+                            <CheckBox DockPanel.Dock="Right" x:Name="DimCheck" Content="Hiện dim" IsChecked="True"
+                                      VerticalAlignment="Center" Margin="0,6,8,4"
+                                      Checked="DimCheck_Changed" Unchecked="DimCheck_Changed"/>
+                            <TextBlock x:Name="SectionHeader" Style="{StaticResource PanelHeader}" Text="Mặt cắt" TextWrapping="Wrap"/>
+                        </DockPanel>
+                        <Canvas x:Name="SectionCanvas" ClipToBounds="True" Background="White" SizeChanged="Canvas_SizeChanged"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <DockPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Đóng" Width="90" Margin="0" Click="Close_Click"/>
+            <TextBlock x:Name="StatusText" Foreground="#555" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+    </Grid>
+</Window>

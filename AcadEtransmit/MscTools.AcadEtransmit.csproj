@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    DLL running inside AutoCAD Core Console (accoreconsole.exe) to eTransmit drawings.
+    Built with .NET 8 against the AutoCAD 2025 libraries (AutoCAD.NET.Core 25.0.0) → runs on AutoCAD 2025 and later.
+    NOTE: AutoCAD.NET.Core 25.0.2 on nuget.org is wrongly labelled net10 – keep 25.0.0.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platforms>x64</Platforms>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AssemblyName>MscTools.AcadEtransmit</AssemblyName>
+    <RootNamespace>MscTools.AcadEtransmit</RootNamespace>
+    <OutputPath>..\bin\AcadEtransmit\$(Configuration)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Data contract shared with the Revit add-in -->
+    <Compile Include="..\Models\EtransmitJob.cs" Link="Shared\EtransmitJob.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Compile-time only; AutoCAD provides the DLLs at run time -->
+    <PackageReference Include="AutoCAD.NET.Core" Version="25.0.0" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Interop generated from AcETransmit20.tlb (tlbimp) – types embedded in the DLL, nothing to ship alongside -->
+    <Reference Include="Interop.AcETransmit">
+      <HintPath>lib\Interop.AcETransmit.dll</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+
+</Project>

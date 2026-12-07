@@ -1,0 +1,513 @@
+<Window x:Class="ElementCoordinateExtractor.Views.SmartSelectWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MscTools - Smart Select (Advanced Selection Filter)" 
+        Height="680" Width="850" MinHeight="550" MinWidth="750"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="13"
+        Background="#F4F5F7"
+        FocusManager.FocusedElement="{Binding ElementName=BtnDragSelect}">
+
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Margin" Value="4,0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#C1C7D0"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="#172B4D"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#EBECF0"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#0052CC"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#0052CC"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#0747A6"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#00875A"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#00875A"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#006644"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="6,2"/>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="6,2"/>
+        </Style>
+
+        <Style TargetType="TabItem">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/> <!-- 0: Header Banner -->
+            <RowDefinition Height="*"/>    <!-- 1: 3-Mode Tab Control -->
+            <RowDefinition Height="Auto"/> <!-- 2: Bottom Control & Action Bar -->
+        </Grid.RowDefinitions>
+
+        <!-- 0: Header Banner -->
+        <Border Grid.Row="0" Background="#0747A6" CornerRadius="6" Padding="16,12" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="Smart Select" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF"/>
+                    <TextBlock Text="Advanced element selection &amp; filtering by Parameters and Selection Breakdown." 
+                               FontSize="12" Foreground="#DEEBFF" Margin="0,3,0,0"/>
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="MscTools" FontSize="14" FontWeight="SemiBold" 
+                           Foreground="#99BBFF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            </Grid>
+        </Border>
+
+        <!-- 1: 2-Mode Tab Control -->
+        <TabControl Grid.Row="1" x:Name="MainTabControl" Background="#FFFFFF" BorderBrush="#DFE1E6" BorderThickness="1">
+
+            <!-- TAB 1: RULE-BASED PICK & FILTER -->
+            <TabItem x:Name="TabRulePick" Header="⚡ Rule-Based Pick &amp; Filter">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/> <!-- Action bar: Drag-Select -->
+                        <RowDefinition Height="*"/>    <!-- Header + Rules TreeView -->
+                        <RowDefinition Height="Auto"/> <!-- Hint -->
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="1" x:Name="BtnDragSelect" Content="📐 Drag-Select on View" 
+                                Click="BtnRectanglePick_Click" Style="{StaticResource PrimaryButton}"/>
+                    </Grid>
+
+                    <!-- Rules Hierarchical TreeView with Column Header -->
+                    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#DFE1E6" BorderThickness="1" CornerRadius="4">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Column Header Bar -->
+                            <Border Grid.Row="0" Background="#F4F5F7" BorderBrush="#DFE1E6" BorderThickness="0,0,0,1" Padding="6,6">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="44"/>
+                                    <TextBlock Text="Category" Width="145" Margin="0,0,6,0" FontWeight="SemiBold" Foreground="#172B4D" FontSize="12.5"/>
+                                    <TextBlock Text="Parameter" Width="155" Margin="0,0,6,0" FontWeight="SemiBold" Foreground="#172B4D" FontSize="12.5"/>
+                                    <TextBlock Text="Rule" Width="115" Margin="0,0,6,0" FontWeight="SemiBold" Foreground="#172B4D" FontSize="12.5"/>
+                                    <TextBlock Text="Value" Width="135" Margin="0,0,6,0" FontWeight="SemiBold" Foreground="#172B4D" FontSize="12.5"/>
+                                    <TextBlock Text="Actions" FontWeight="SemiBold" Foreground="#172B4D" FontSize="12.5"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TreeView Grid.Row="1" x:Name="TvRules" BorderThickness="0" Background="Transparent" Padding="6"
+                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                            <TreeView.ItemContainerStyle>
+                                <Style TargetType="TreeViewItem">
+                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                    <Setter Property="Padding" Value="2,3"/>
+                                    <Setter Property="Focusable" Value="False"/>
+                                </Style>
+                            </TreeView.ItemContainerStyle>
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <StackPanel Orientation="Horizontal" Margin="0,2">
+                                        <CheckBox IsChecked="{Binding IsEnabled, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+
+                                        <!-- Category -->
+                                        <Grid Margin="0,0,6,0">
+                                            <TextBox x:Name="TxtRuleCategory"
+                                                     Text="{Binding Category, UpdateSourceTrigger=PropertyChanged}"
+                                                     TextChanged="TxtRuleCategory_TextChanged"
+                                                     PreviewKeyDown="TxtRuleCategory_PreviewKeyDown"
+                                                     GotFocus="TxtRuleCategory_GotFocus"
+                                                     LostFocus="TxtRuleCategory_LostFocus"
+                                                     Width="145" Height="26" VerticalContentAlignment="Center" Padding="4,0" FontSize="12.5"
+                                                     ToolTip="Type to search Categories..."/>
+                                            <Popup x:Name="PopupRuleCatSuggestions"
+                                                   PlacementTarget="{Binding ElementName=TxtRuleCategory}"
+                                                   Placement="Bottom"
+                                                   StaysOpen="False"
+                                                   AllowsTransparency="True"
+                                                   PopupAnimation="Slide"
+                                                   MaxHeight="220"
+                                                   MinWidth="200">
+                                                <Border Background="#FFFFFF" BorderBrush="#0052CC" BorderThickness="1.5" CornerRadius="4">
+                                                    <Border.Effect>
+                                                        <DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.25"/>
+                                                    </Border.Effect>
+                                                    <ListBox x:Name="LstRuleCatSuggestions"
+                                                             ItemsSource="{Binding FilteredCategorySuggestions}"
+                                                             PreviewMouseDown="LstRuleCatSuggestions_PreviewMouseDown"
+                                                             PreviewKeyDown="LstRuleCatSuggestions_PreviewKeyDown"
+                                                             MaxHeight="210"
+                                                             BorderThickness="0"
+                                                             Background="Transparent"
+                                                             VirtualizingStackPanel.IsVirtualizing="True"
+                                                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                                             ScrollViewer.CanContentScroll="True"
+                                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                        <ListBox.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding}" Padding="6,3" FontSize="12.5"/>
+                                                            </DataTemplate>
+                                                        </ListBox.ItemTemplate>
+                                                    </ListBox>
+                                                </Border>
+                                            </Popup>
+                                        </Grid>
+
+                                        <!-- Parameter -->
+                                        <Grid Margin="0,0,6,0">
+                                            <TextBox x:Name="TxtRuleParam"
+                                                     Text="{Binding ParameterName, UpdateSourceTrigger=PropertyChanged}"
+                                                     TextChanged="TxtRuleParam_TextChanged"
+                                                     PreviewKeyDown="TxtRuleParam_PreviewKeyDown"
+                                                     GotFocus="TxtRuleParam_GotFocus"
+                                                     LostFocus="TxtRuleParam_LostFocus"
+                                                     Width="155" Height="26" VerticalContentAlignment="Center" Padding="4,0" FontSize="12.5"
+                                                     ToolTip="Type to search Parameters (can be left empty on a parent node if filtering by Category only)..."/>
+                                            <Popup x:Name="PopupRuleSuggestions"
+                                                   PlacementTarget="{Binding ElementName=TxtRuleParam}"
+                                                   Placement="Bottom"
+                                                   StaysOpen="False"
+                                                   AllowsTransparency="True"
+                                                   PopupAnimation="Slide"
+                                                   MaxHeight="220"
+                                                   MinWidth="220">
+                                                <Border Background="#FFFFFF" BorderBrush="#0052CC" BorderThickness="1.5" CornerRadius="4">
+                                                    <Border.Effect>
+                                                        <DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.25"/>
+                                                    </Border.Effect>
+                                                    <ListBox x:Name="LstRuleSuggestions"
+                                                             ItemsSource="{Binding FilteredSuggestions}"
+                                                             PreviewMouseDown="LstRuleSuggestions_PreviewMouseDown"
+                                                             PreviewKeyDown="LstRuleSuggestions_PreviewKeyDown"
+                                                             MaxHeight="210"
+                                                             BorderThickness="0"
+                                                             Background="Transparent"
+                                                             VirtualizingStackPanel.IsVirtualizing="True"
+                                                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                                             ScrollViewer.CanContentScroll="True"
+                                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                        <ListBox.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding}" Padding="6,3" FontSize="12.5"/>
+                                                            </DataTemplate>
+                                                        </ListBox.ItemTemplate>
+                                                    </ListBox>
+                                                </Border>
+                                            </Popup>
+                                        </Grid>
+
+                                        <!-- Rule Operator -->
+                                        <ComboBox ItemsSource="{Binding DataContext.FilterOperators, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  SelectedItem="{Binding Operator, UpdateSourceTrigger=PropertyChanged}"
+                                                  Width="115" Height="26" FontSize="12.5" Margin="0,0,6,0"/>
+
+                                        <!-- Value -->
+                                        <Grid Margin="0,0,6,0">
+                                            <TextBox x:Name="TxtRuleValue"
+                                                     Text="{Binding TargetValue, UpdateSourceTrigger=PropertyChanged}"
+                                                     TextChanged="TxtRuleValue_TextChanged"
+                                                     PreviewKeyDown="TxtRuleValue_PreviewKeyDown"
+                                                     GotFocus="TxtRuleValue_GotFocus"
+                                                     LostFocus="TxtRuleValue_LostFocus"
+                                                     Width="135" Height="26" VerticalContentAlignment="Center" Padding="4,0" FontSize="12.5"
+                                                     ToolTip="Type or select from existing model values..."/>
+                                            <Popup x:Name="PopupRuleValSuggestions"
+                                                   PlacementTarget="{Binding ElementName=TxtRuleValue}"
+                                                   Placement="Bottom"
+                                                   StaysOpen="False"
+                                                   AllowsTransparency="True"
+                                                   PopupAnimation="Slide"
+                                                   MaxHeight="220"
+                                                   MinWidth="200">
+                                                <Border Background="#FFFFFF" BorderBrush="#0052CC" BorderThickness="1.5" CornerRadius="4">
+                                                    <Border.Effect>
+                                                        <DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.25"/>
+                                                    </Border.Effect>
+                                                    <ListBox x:Name="LstRuleValSuggestions"
+                                                             ItemsSource="{Binding FilteredValueSuggestions}"
+                                                             PreviewMouseDown="LstRuleValSuggestions_PreviewMouseDown"
+                                                             PreviewKeyDown="LstRuleValSuggestions_PreviewKeyDown"
+                                                             MaxHeight="210"
+                                                             BorderThickness="0"
+                                                             Background="Transparent"
+                                                             VirtualizingStackPanel.IsVirtualizing="True"
+                                                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                                             ScrollViewer.CanContentScroll="True"
+                                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                                        <ListBox.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding}" Padding="6,3" FontSize="12.5"/>
+                                                            </DataTemplate>
+                                                        </ListBox.ItemTemplate>
+                                                    </ListBox>
+                                                </Border>
+                                            </Popup>
+                                        </Grid>
+
+                                        <!-- Nút đảo chế độ kết hợp nhánh con (VÀ / HOẶC), chỉ hiện khi có nhánh con -->
+                                        <Button Content="{Binding ChildCombineModeLabel}" Click="BtnRuleToggleChildMode_Click" Tag="{Binding}"
+                                                Height="24" Padding="6,0" Margin="0,0,4,0" FontSize="11.5" FontWeight="SemiBold"
+                                                Background="#DEEBFF" Foreground="#0747A6" BorderBrush="#B3D4FF"
+                                                ToolTip="Click to toggle how child rules are combined (AND / OR)">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasChildren}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+
+                                        <!-- + Add sibling -->
+                                        <Button Content="+" Click="BtnRuleAddSibling_Click" Tag="{Binding}"
+                                                Width="24" Height="24" Padding="0" Margin="0,0,3,0"
+                                                FontSize="13" FontWeight="Bold" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                Background="#E3FCEF" Foreground="#006644" BorderBrush="#79F2C0"
+                                                ToolTip="Add sibling rule (same level)"/>
+
+                                        <!-- ↳+ Add child -->
+                                        <Button Content="↳+" Click="BtnRuleAddChild_Click" Tag="{Binding}"
+                                                Width="28" Height="24" Padding="0" Margin="0,0,3,0"
+                                                FontSize="12" FontWeight="Bold" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                Background="#EAE6FF" Foreground="#403294" BorderBrush="#C0B6F2"
+                                                ToolTip="Add child rule (sub-level)"/>
+
+                                        <!-- - Delete rule -->
+                                        <Button Content="-" Click="BtnRuleDelete_Click" Tag="{Binding}"
+                                                Width="24" Height="24" Padding="0" Margin="0"
+                                                FontSize="14" FontWeight="Bold" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                Background="#FFEBE6" Foreground="#DE350B" BorderBrush="#FFBDAD"
+                                                ToolTip="Delete this rule (and its children)"/>
+                                    </StackPanel>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                        </TreeView>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Background="#EAE6FF" BorderBrush="#C0B6F2" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,10,0,0">
+                        <TextBlock Text="💡 Tip: Click '+' to add a sibling rule, '↳+' to add a child rule, '-' to delete. Toggle 'AND / OR' on any parent rule." 
+                                   Foreground="#403294" FontSize="11.5"/>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 2: SELECTION BREAKDOWN (DEEP FILTER) -->
+            <TabItem x:Name="TabDeepFilter" Header="🔍 Selection Breakdown">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/> <!-- 0: Toolbar: Reload selection & Select all -->
+                        <RowDefinition Height="*"/>    <!-- 1: Hierarchical TreeView -->
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="🔄 Reload from Selection" Click="BtnReloadDeepFilter_Click" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="1" x:Name="TxtDeepFilterSummary" Text="Total: 0 elements selected" 
+                                   VerticalAlignment="Center" Margin="14,0,0,0" Foreground="#5E6C84" FontWeight="Medium"/>
+                        <Button Grid.Column="2" Content="Check All" Click="BtnDeepFilterSelectAll_Click" Margin="0,0,4,0"/>
+                        <Button Grid.Column="3" Content="Uncheck All" Click="BtnDeepFilterDeselectAll_Click"/>
+                    </Grid>
+
+                    <!-- TreeView phân cấp cục bộ từng nhánh -->
+                    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#DFE1E6" BorderThickness="1" CornerRadius="4">
+                        <Grid>
+                            <TreeView x:Name="TvDeepFilter" BorderThickness="0" Background="Transparent" Padding="6"
+                                      ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                <TreeView.ItemContainerStyle>
+                                    <Style TargetType="TreeViewItem">
+                                        <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                        <Setter Property="Padding" Value="2,3"/>
+                                        <Setter Property="Focusable" Value="False"/>
+                                    </Style>
+                                </TreeView.ItemContainerStyle>
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      IsThreeState="False" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding PrefixLabel}" Foreground="#5E6C84" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasPrefix}" Value="False">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="FontWeight" Value="Medium"/>
+                                                        <Setter Property="Foreground" Value="#172B4D"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRootCategory}" Value="True">
+                                                                <Setter Property="FontWeight" Value="Bold"/>
+                                                                <Setter Property="Foreground" Value="#0747A6"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding HasPrefix}" Value="True">
+                                                                <Setter Property="Margin" Value="2,0,0,0"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding ElementCount, StringFormat=' [{0}]'}" Foreground="#00875A" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
+
+                                            <!-- Nút + để phân cấp sâu hơn tại nhánh này -->
+                                            <Button Content="+" Click="BtnNodeSplit_Click" Tag="{Binding}"
+                                                    Width="22" Height="20" Padding="0" Margin="8,0,0,0"
+                                                    FontSize="13" FontWeight="Bold" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                    Background="#E3FCEF" Foreground="#006644" BorderBrush="#79F2C0"
+                                                    ToolTip="Split this branch by Parameter..."/>
+
+                                            <!-- Nút ✕ để xóa phân cấp con của nhánh này (chỉ hiện khi đã chẻ con) -->
+                                            <Button Content="✕" Click="BtnNodeClearSplit_Click" Tag="{Binding}"
+                                                    Width="20" Height="20" Padding="0" Margin="4,0,0,0"
+                                                    FontSize="10.5" FontWeight="Bold" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                                    Background="#FFEBE6" Foreground="#DE350B" BorderBrush="#FFBDAD"
+                                                    ToolTip="Collapse / clear child breakdown">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasChildren}" Value="False">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </StackPanel>
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+
+                            <!-- Popup chọn Parameter dùng chung khi bấm + trên một node -->
+                            <Popup x:Name="PopupNodeParamPicker"
+                                   Placement="Bottom"
+                                   StaysOpen="False"
+                                   AllowsTransparency="True"
+                                   PopupAnimation="Slide"
+                                   Width="240"
+                                   MaxHeight="280">
+                                <Border Background="#FFFFFF" BorderBrush="#0052CC" BorderThickness="1.5" CornerRadius="4" Padding="6">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.25"/>
+                                    </Border.Effect>
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBox Grid.Row="0" x:Name="TxtNodeParamSearch"
+                                                 Height="26" FontSize="12.5" Padding="6,2" Margin="0,0,0,6"
+                                                 TextChanged="TxtNodeParamSearch_TextChanged"
+                                                 PreviewKeyDown="TxtNodeParamSearch_PreviewKeyDown"
+                                                 ToolTip="Type Parameter name to search..."/>
+                                        <ListBox Grid.Row="1" x:Name="LstNodeParamSuggestions"
+                                                 PreviewMouseDown="LstNodeParamSuggestions_PreviewMouseDown"
+                                                 PreviewKeyDown="LstNodeParamSuggestions_PreviewKeyDown"
+                                                 MaxHeight="220"
+                                                 BorderThickness="0"
+                                                 Background="Transparent"
+                                                 VirtualizingStackPanel.IsVirtualizing="True"
+                                                 VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                                 ScrollViewer.CanContentScroll="True"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" Padding="6,3" FontSize="12.5"/>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </Grid>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- 2: Bottom Control & Action Bar -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DFE1E6" BorderThickness="1" 
+                CornerRadius="6" Padding="14,10" Margin="0,12,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/> <!-- Scope (View / Project) -->
+                    <ColumnDefinition Width="*"/>    <!-- Status count -->
+                    <ColumnDefinition Width="Auto"/> <!-- Action Buttons -->
+                </Grid.ColumnDefinitions>
+
+                <!-- Scope Selection -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Scope:" FontWeight="SemiBold" Foreground="#172B4D" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <RadioButton x:Name="RbActiveView" Content="Active View Only" IsChecked="True" 
+                                 GroupName="SelectionScope" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <RadioButton x:Name="RbEntireProject" Content="Entire Project" 
+                                 GroupName="SelectionScope" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Status Count -->
+                <TextBlock Grid.Column="1" x:Name="TxtStatus" Text="Ready" 
+                           VerticalAlignment="Center" HorizontalAlignment="Center" 
+                           Foreground="#0052CC" FontWeight="Medium" Margin="10,0"/>
+
+                <!-- Action Buttons -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Content="✨ Apply Selection" Click="BtnApplySelection_Click" Style="{StaticResource PrimaryButton}" Margin="6,0,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

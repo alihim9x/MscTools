@@ -25,7 +25,7 @@ namespace ElementCoordinateExtractor.Models
             get => _factor;
             set
             {
-                double clamped = Math.Round(Math.Clamp(value, 0.2, 3.0), 2);
+                double clamped = Math.Round(Math.Clamp(value, 0.2, 15.0), 2);
                 if (Math.Abs(_factor - clamped) > 1e-4)
                 {
                     _factor = clamped;
@@ -54,12 +54,83 @@ namespace ElementCoordinateExtractor.Models
         private string _statusIcon = "⚪";
         private Brush _statusBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(107, 119, 140));
         private bool _isAssigned;
-        private bool _syncEqualLegs = true;
-        private bool _isSyncing = false;
         private bool _isFlippedX = false;
         private bool _isFlippedY = false;
         private int _horizontalLegIndex = 0;
-        private double _dimOffset = 35.0;
+        private double _dimOffset = 38.0;
+        private string? _selectedDimLabel;
+        private double _bendRadius = 26.75; // Cố định đường kính uốn trong 2.0 mm trên Schedule (Rtim = 26.75 px) giống hook
+        private double _fontSize = 28.0;
+
+        public double FontSize
+        {
+            get => _fontSize;
+            set
+            {
+                double clamped = Math.Clamp(value, 12.0, 60.0);
+                if (Math.Abs(_fontSize - clamped) > 1e-4)
+                {
+                    _fontSize = clamped;
+                    OnPropertyChanged();
+                    PreviewNeedsRefresh?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        public Dictionary<string, double> CustomDimOffsets { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public string? SelectedDimLabel
+        {
+            get => _selectedDimLabel;
+            set
+            {
+                if (_selectedDimLabel != value)
+                {
+                    _selectedDimLabel = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(SelectedDimDisplay));
+                    PreviewNeedsRefresh?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        public string SelectedDimDisplay
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(_selectedDimLabel)) return "Chưa chọn";
+                double off = GetDimOffsetForLeg(_selectedDimLabel);
+                return $"{off:0} px";
+            }
+        }
+
+        public double GetDimOffsetForLeg(string label)
+        {
+            if (!string.IsNullOrEmpty(label) && CustomDimOffsets.TryGetValue(label, out double val))
+            {
+                return val;
+            }
+            return _dimOffset;
+        }
+
+        public void SetDimOffsetForLeg(string label, double offset)
+        {
+            if (string.IsNullOrEmpty(label)) return;
+            double clamped = Math.Round(Math.Clamp(offset, -300.0, 300.0));
+            CustomDimOffsets[label] = clamped;
+            OnPropertyChanged(nameof(SelectedDimDisplay));
+            PreviewNeedsRefresh?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void ResetDimOffsetForLeg(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return;
+            if (CustomDimOffsets.Remove(label))
+            {
+                OnPropertyChanged(nameof(SelectedDimDisplay));
+                PreviewNeedsRefresh?.Invoke(this, EventArgs.Empty);
+            }
+        }
 
         public string ShapeName { get; set; } = string.Empty;
         public Element RebarElement { get; set; }
@@ -128,17 +199,25 @@ namespace ElementCoordinateExtractor.Models
 
         public string DimOffsetDisplay => $"{_dimOffset:0} px";
 
-        public ObservableCollection<RebarLegItem> Legs { get; } = new();
-
-        public bool SyncEqualLegs
+        public double BendRadius
         {
-            get => _syncEqualLegs;
+            get => _bendRadius;
             set
             {
-                _syncEqualLegs = value;
-                OnPropertyChanged();
+                double clamped = Math.Round(Math.Clamp(value, 15.0, 150.0));
+                if (Math.Abs(_bendRadius - clamped) > 1e-4)
+                {
+                    _bendRadius = clamped;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(BendRadiusDisplay));
+                    PreviewNeedsRefresh?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
+
+        public string BendRadiusDisplay => $"{_bendRadius:0} px";
+
+        public ObservableCollection<RebarLegItem> Legs { get; } = new();
 
         public ImageSource? PreviewImage
         {
@@ -216,7 +295,13 @@ namespace ElementCoordinateExtractor.Models
                 _statusBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 171, 0));
             }
 
-            foreach (var leg in shape2D.Legs)
+            var distinctLegs = shape2D.Legs
+                .Where(l => !string.IsNullOrEmpty(l.Label))
+                .GroupBy(l => l.Label)
+                .Select(g => g.First())
+                .ToList();
+
+            foreach (var leg in distinctLegs)
             {
                 var legItem = new RebarLegItem
                 {
@@ -228,33 +313,44 @@ namespace ElementCoordinateExtractor.Models
                 legItem.FactorChanged += (s, e) => OnLegFactorChanged(legItem);
                 Legs.Add(legItem);
             }
+
+            if (shape2D.StartHook != null && shape2D.StartHook.HasHook && !string.IsNullOrEmpty(shape2D.StartHook.Label))
+            {
+                if (!Legs.Any(l => l.Label == shape2D.StartHook.Label))
+                {
+                    var hookItem = new RebarLegItem
+                    {
+                        Index = Legs.Count + 1,
+                        Label = shape2D.StartHook.Label,
+                        LengthMm = shape2D.StartHook.LengthMm,
+                        Factor = 1.0
+                    };
+                    hookItem.FactorChanged += (s, e) => OnLegFactorChanged(hookItem);
+                    Legs.Add(hookItem);
+                }
+            }
+
+            if (shape2D.EndHook != null && shape2D.EndHook.HasHook && !string.IsNullOrEmpty(shape2D.EndHook.Label))
+            {
+                if (!Legs.Any(l => l.Label == shape2D.EndHook.Label))
+                {
+                    var hookItem = new RebarLegItem
+                    {
+                        Index = Legs.Count + 1,
+                        Label = shape2D.EndHook.Label,
+                        LengthMm = shape2D.EndHook.LengthMm,
+                        Factor = 1.0
+                    };
+                    hookItem.FactorChanged += (s, e) => OnLegFactorChanged(hookItem);
+                    Legs.Add(hookItem);
+                }
+            }
         }
 
         public event EventHandler? PreviewNeedsRefresh;
 
         private void OnLegFactorChanged(RebarLegItem changedLeg)
         {
-            if (_isSyncing) return;
-
-            if (_syncEqualLegs)
-            {
-                _isSyncing = true;
-                try
-                {
-                    foreach (var other in Legs)
-                    {
-                        if (other != changedLeg && Math.Abs(other.LengthMm - changedLeg.LengthMm) < 1.0)
-                        {
-                            other.Factor = changedLeg.Factor;
-                        }
-                    }
-                }
-                finally
-                {
-                    _isSyncing = false;
-                }
-            }
-
             PreviewNeedsRefresh?.Invoke(this, EventArgs.Empty);
         }
 
@@ -284,7 +380,13 @@ namespace ElementCoordinateExtractor.Models
         {
             if (Shape2D.Legs.Count > 1)
             {
-                HorizontalLegIndex = (HorizontalLegIndex + 1) % Shape2D.Legs.Count;
+                int count = Shape2D.Legs.Count;
+                int attempts = 0;
+                do
+                {
+                    HorizontalLegIndex = (HorizontalLegIndex + 1) % count;
+                    attempts++;
+                } while (string.IsNullOrEmpty(Shape2D.Legs[HorizontalLegIndex].Label) && attempts < count);
             }
         }
 
@@ -293,12 +395,18 @@ namespace ElementCoordinateExtractor.Models
             _isFlippedX = false;
             _isFlippedY = false;
             _horizontalLegIndex = Shape2D.DefaultHorizontalLegIndex;
-            _dimOffset = 35.0;
+            _dimOffset = 38.0;
+            _bendRadius = 26.75;
+            CustomDimOffsets.Clear();
+            _selectedDimLabel = null;
+            OnPropertyChanged(nameof(SelectedDimDisplay));
             OnPropertyChanged(nameof(IsFlippedX));
             OnPropertyChanged(nameof(IsFlippedY));
             OnPropertyChanged(nameof(HorizontalLegIndex));
             OnPropertyChanged(nameof(DimOffset));
             OnPropertyChanged(nameof(DimOffsetDisplay));
+            OnPropertyChanged(nameof(BendRadius));
+            OnPropertyChanged(nameof(BendRadiusDisplay));
             PreviewNeedsRefresh?.Invoke(this, EventArgs.Empty);
         }
 

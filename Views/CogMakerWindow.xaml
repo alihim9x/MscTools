@@ -1,0 +1,220 @@
+<Window x:Class="ElementCoordinateExtractor.Views.CogMakerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MscTools - CoG Maker (Center of Gravity)" 
+        Height="650" Width="900"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI" FontSize="13"
+        Background="#F4F5F7">
+
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Margin" Value="4,0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#C1C7D0"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="#172B4D"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#EBECF0"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#0052CC"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#0052CC"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#0747A6"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#00875A"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#00875A"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#006644"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="8,4"/>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="8,2"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/> <!-- 0: Header Banner -->
+            <RowDefinition Height="Auto"/> <!-- 1: Toolbar / View Info -->
+            <RowDefinition Height="Auto"/> <!-- 2: Config Box (Search & Detail Item Selector) -->
+            <RowDefinition Height="*"/>    <!-- 3: DataGrid Elements -->
+            <RowDefinition Height="Auto"/> <!-- 4: Bottom Action Bar -->
+        </Grid.RowDefinitions>
+
+        <!-- 0: Header Banner -->
+        <Border Grid.Row="0" Background="#0747A6" CornerRadius="6" Padding="16,12" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="CoG Maker" FontSize="18" FontWeight="Bold" Foreground="#FFFFFF"/>
+                    <TextBlock Text="Tự động tính trọng tâm hình học (Center of Gravity) &amp; Đặt hoặc Dời ký hiệu Detail Item trên Active View." 
+                               FontSize="12" Foreground="#DEEBFF" Margin="0,3,0,0"/>
+                </StackPanel>
+                <TextBlock Grid.Column="1" Text="MscTools" FontSize="14" FontWeight="SemiBold" 
+                           Foreground="#99BBFF" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            </Grid>
+        </Border>
+
+        <!-- 1: Toolbar / View Info -->
+        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#DFE1E6" BorderThickness="1" 
+                CornerRadius="4" Padding="12,10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Button Grid.Column="0" Content="🎯 Quét Chọn Lại Đối Tượng" 
+                        Click="BtnPickElements_Click" FontWeight="SemiBold" Margin="0,0,12,0"/>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                    <TextBlock Text="Active View:" FontWeight="SemiBold" Foreground="#172B4D" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="TxtActiveViewInfo" Text="Đang tải..." Foreground="#0052CC" FontWeight="Medium"/>
+                </StackPanel>
+
+                <Button Grid.Column="2" Content="🔄 Tải Lại View" Click="BtnRefresh_Click"/>
+            </Grid>
+        </Border>
+
+        <!-- 2: Config Box (Search & Detail Item Selector) -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DFE1E6" BorderThickness="1" 
+                CornerRadius="4" Padding="14,12" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Hàng 1: Ô tìm kiếm nhanh bằng cách gõ tên Family/Type -->
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="🔍 Tìm kiếm Family:" FontWeight="SemiBold" 
+                               VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <TextBox Grid.Column="1" x:Name="TxtSearchFamily" 
+                             TextChanged="TxtSearchFamily_TextChanged"
+                             ToolTip="Gõ từ khóa tên Family hoặc Type để lọc nhanh"/>
+                    <Button Grid.Column="2" x:Name="BtnClearSearch" Content="✖ Xóa" 
+                            Click="BtnClearSearch_Click" Margin="6,0,0,0" Padding="10,4"
+                            ToolTip="Xóa từ khóa tìm kiếm"/>
+                </Grid>
+
+                <!-- Hàng 2: ComboBox chọn Detail Item & Nút nạp ký hiệu chuẩn -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Ký hiệu Detail Item (COG):" FontWeight="SemiBold" 
+                               VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <ComboBox Grid.Column="1" x:Name="CboDetailItem" DisplayMemberPath="DisplayName" 
+                              SelectionChanged="CboDetailItem_SelectionChanged"/>
+                    <Button Grid.Column="2" x:Name="BtnLoadDefaultFamily" Content="➕ Nạp Mẫu COG" 
+                            Click="BtnLoadDefaultFamily_Click" Margin="6,0,0,0" Padding="10,4"
+                            ToolTip="Nạp Family ký hiệu COG chuẩn (MSC_DI_COG) vào dự án"/>
+                </Grid>
+
+                <!-- Hàng 3: Gợi ý / Trạng thái nhận diện -->
+                <TextBlock Grid.Row="2" x:Name="TxtDetailItemHint" 
+                           Text="💡 Mẹo: Hệ thống tự động ưu tiên các Family có chữ COG/CG được dùng nhiều nhất trong dự án." 
+                           FontSize="11.5" Foreground="#6B778C" Margin="0,6,0,0"/>
+            </Grid>
+        </Border>
+
+        <!-- 3: DataGrid Elements -->
+        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#DFE1E6" BorderThickness="1" 
+                CornerRadius="4" Padding="6" Margin="0,0,0,10">
+            <DataGrid x:Name="DgElements" AutoGenerateColumns="False" 
+                      CanUserAddRows="False" CanUserDeleteRows="False" IsReadOnly="True"
+                      SelectionMode="Extended" HeadersVisibility="Column"
+                      GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EBECF0"
+                      RowHeaderWidth="0" FontSize="12.5" RowHeight="30"
+                      Background="#FFFFFF" BorderThickness="0">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Element ID" Binding="{Binding ElementId}" Width="95"/>
+                    <DataGridTextColumn Header="Tên Đối Tượng" Binding="{Binding ElementName}" Width="160"/>
+                    <DataGridTextColumn Header="Family" Binding="{Binding FamilyName}" Width="150"/>
+                    <DataGridTextColumn Header="Category" Binding="{Binding CategoryName}" Width="120"/>
+                    <DataGridTextColumn Header="Thể Tích" Binding="{Binding FormattedVolume}" Width="90"/>
+                    <DataGridTextColumn Header="Trọng Tâm COG (X, Y, Z mm)" Binding="{Binding FormattedCog3D}" Width="180"/>
+                    <DataGridTemplateColumn Header="Trạng Thái View" Width="*">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayStatus}" Margin="6,0" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasExistingCogInView}" Value="True">
+                                                    <Setter Property="Foreground" Value="#00875A"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding HasExistingCogInView}" Value="False">
+                                                    <Setter Property="Foreground" Value="#0052CC"/>
+                                                    <Setter Property="FontWeight" Value="Normal"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <!-- 4: Bottom Action Bar -->
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="TxtStatus" Grid.Column="0" Text="Sẵn sàng." 
+                       VerticalAlignment="Center" Foreground="#5E6C84" Margin="4,0,0,0"/>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="BtnExecute" Content="🚀 Thực Hiện (Đặt / Dời CoG)" 
+                        Style="{StaticResource AccentButton}" Click="BtnExecute_Click" Width="200"/>
+                <Button Content="Đóng" Click="BtnClose_Click" Width="80" Margin="8,0,0,0"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

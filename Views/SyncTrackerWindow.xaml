@@ -201,10 +201,10 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Auto-popup toggle -->
-            <CheckBox x:Name="ChkAutoPopup" Grid.Column="0" Content="Tự động hiện bảng này sau mỗi lần Sync" IsChecked="True" VerticalAlignment="Center" Checked="ChkAutoPopup_Changed" Unchecked="ChkAutoPopup_Changed"/>
+            <!-- Auto-popup toggle (tạm thời ẩn theo yêu cầu) -->
+            <CheckBox x:Name="ChkAutoPopup" Grid.Column="0" Content="Tự động hiện bảng này sau mỗi lần Sync" IsChecked="False" Visibility="Collapsed" VerticalAlignment="Center" Checked="ChkAutoPopup_Changed" Unchecked="ChkAutoPopup_Changed"/>
 
-            <TextBlock x:Name="TxtStatus" Grid.Column="1" Text="Sẵn sàng." VerticalAlignment="Center" Margin="16,0,0,0" Foreground="#5E6C84"/>
+            <TextBlock x:Name="TxtStatus" Grid.Column="1" Text="Sẵn sàng." VerticalAlignment="Center" Margin="0,0,0,0" Foreground="#5E6C84"/>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <Button Content="🔍 Zoom &amp; Chọn trong Revit" Click="BtnShowSelected_Click"/>

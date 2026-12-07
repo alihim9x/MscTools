@@ -1,0 +1,5 @@
+﻿- [No unapproved code/build](no-unapproved-code-or-build.md) — every edit/build, incl. bug fixes, needs explicit approval first
+- [Plank drawing tag rules](plank-drawing-tag-rules.md) — agreed dot-tag spec (BS/non-BS, cycle tagging, placement); bar tags pending
+- [Test via Add-In Manager](test-via-addin-manager.md) — only build DLL to bin\<ver>\Release (not Debug), user tests; never deploy/copy into Revit/AutoCAD folders
+- [DWG + eTransmit addin spec](dwg-etransmit-addin-spec.md) — per-sheet zip, bind/purge/fonts options, ProSheets-style zip naming; spike stage
+- [Fender downstand addin](fender-downstand-addin.md) — precast fender block (M-PF1/PF2) 3D rebar first; ref PDFs D:\C#\...-2061/2062; understanding stage

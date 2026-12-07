@@ -58,15 +58,18 @@ namespace ElementCoordinateExtractor.Views
                 : _allFamilies.Where(f => f.FamilyName.ToLower().Contains(keyword) || f.CategoryName.ToLower().Contains(keyword)).ToList();
 
             CboFamilies.ItemsSource = filtered;
+            CboFamilies.SelectedIndex = -1;
+
+            _currentItems.Clear();
+            DgrResults.ItemsSource = null;
+            ResetParameterDropdowns();
+
             if (filtered.Count > 0)
             {
-                CboFamilies.SelectedIndex = 0;
+                TxtStatus.Text = $"Đã tải {filtered.Count} Family trong mô hình. Vui lòng chọn một Family để xem tọa độ.";
             }
             else
             {
-                _currentItems.Clear();
-                DgrResults.ItemsSource = null;
-                ResetParameterDropdowns();
                 TxtStatus.Text = "Không tìm thấy Family phù hợp.";
             }
         }
@@ -140,6 +143,7 @@ namespace ElementCoordinateExtractor.Views
                 ResetParameterDropdowns();
                 _currentItems.Clear();
                 DgrResults.ItemsSource = null;
+                TxtStatus.Text = "Vui lòng chọn một Family để xem tọa độ.";
             }
         }
 

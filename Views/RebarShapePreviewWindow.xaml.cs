@@ -6,10 +6,12 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using ElementCoordinateExtractor.Models;
 using ElementCoordinateExtractor.Services;
+using Point = System.Windows.Point;
 
 namespace ElementCoordinateExtractor.Views
 {
@@ -17,6 +19,7 @@ namespace ElementCoordinateExtractor.Views
     {
         private readonly Document _doc;
         private readonly ObservableCollection<RebarShapePreviewItem> _items;
+        private readonly List<DimHitInfo> _currentHitInfos = new();
         private bool _isUpdatingUi = false;
 
         public RebarShapePreviewItem? CurrentItem => LstShapes.SelectedItem as RebarShapePreviewItem;
@@ -57,6 +60,12 @@ namespace ElementCoordinateExtractor.Views
         {
             try
             {
+                List<DimHitInfo>? hitList = (CurrentItem == item) ? _currentHitInfos : null;
+                if (CurrentItem == item)
+                {
+                    _currentHitInfos.Clear();
+                }
+
                 var rtb = RebarImageRenderer.RenderShapeBitmap(
                     item.Shape2D, 
                     item.GetLegFactors(),
@@ -64,19 +73,45 @@ namespace ElementCoordinateExtractor.Views
                     flipX: item.IsFlippedX,
                     flipY: item.IsFlippedY,
                     dimOffset: item.DimOffset,
-                    horizontalLegIndex: item.HorizontalLegIndex);
+                    horizontalLegIndex: item.HorizontalLegIndex,
+                    bendRadius: item.BendRadius,
+                    customDimOffsets: item.CustomDimOffsets,
+                    selectedDimLabel: item.SelectedDimLabel,
+                    outHitInfos: hitList,
+                    fontSize: item.FontSize);
                 item.PreviewImage = rtb;
 
                 if (CurrentItem == item)
                 {
                     ImgPreview.Source = rtb;
                     TxtNoPreviewPlaceholder.Visibility = System.Windows.Visibility.Collapsed;
+                    UpdateSelectedDimUi(item);
                 }
             }
             catch (Exception ex)
             {
                 TxtStatusMessage.Text = $"⚠️ Lỗi kết xuất xem trước: {ex.Message}";
             }
+        }
+
+        private void UpdateSelectedDimUi(RebarShapePreviewItem? item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.SelectedDimLabel))
+            {
+                TxtSelectedDimBadge.Text = "🎯 Chọn Dim: (Click ảnh / phím mũi tên)";
+                TxtSelectedDimOffsetValue.Text = "-- px";
+                BtnSelectedDimDec.IsEnabled = false;
+                BtnSelectedDimInc.IsEnabled = false;
+                BtnResetSelectedDim.IsEnabled = false;
+                return;
+            }
+
+            double curOffset = item.GetDimOffsetForLeg(item.SelectedDimLabel);
+            TxtSelectedDimBadge.Text = $"🎯 Dim [{item.SelectedDimLabel}]:";
+            TxtSelectedDimOffsetValue.Text = $"{curOffset:0} px";
+            BtnSelectedDimDec.IsEnabled = true;
+            BtnSelectedDimInc.IsEnabled = true;
+            BtnResetSelectedDim.IsEnabled = item.CustomDimOffsets.ContainsKey(item.SelectedDimLabel);
         }
 
         private void LstShapes_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -89,34 +124,15 @@ namespace ElementCoordinateExtractor.Views
                 ItemsLegs.ItemsSource = null;
                 TxtActiveShapeBadge.Text = "Chưa chọn Shape";
                 BtnAssignCurrent.IsEnabled = false;
+                UpdateSelectedDimUi(null);
                 return;
             }
 
             BtnAssignCurrent.IsEnabled = true;
             TxtActiveShapeBadge.Text = $"Shape: {item.ShapeName}";
-            ChkSyncEqual.IsChecked = item.SyncEqualLegs;
             ItemsLegs.ItemsSource = item.Legs;
 
-            _isUpdatingUi = true;
-            try
-            {
-                SliderDimOffset.Value = item.DimOffset;
-                TxtDimOffsetValue.Text = item.DimOffsetDisplay;
-            }
-            finally
-            {
-                _isUpdatingUi = false;
-            }
-
-            if (item.PreviewImage != null)
-            {
-                ImgPreview.Source = item.PreviewImage;
-                TxtNoPreviewPlaceholder.Visibility = System.Windows.Visibility.Collapsed;
-            }
-            else
-            {
-                RefreshPreviewImage(item);
-            }
+            RefreshPreviewImage(item);
 
             if (item.IsAssigned)
             {
@@ -166,61 +182,28 @@ namespace ElementCoordinateExtractor.Views
             if (CurrentItem != null)
             {
                 CurrentItem.ResetOrientation();
-                _isUpdatingUi = true;
-                try
-                {
-                    SliderDimOffset.Value = CurrentItem.DimOffset;
-                    TxtDimOffsetValue.Text = CurrentItem.DimOffsetDisplay;
-                }
-                finally
-                {
-                    _isUpdatingUi = false;
-                }
-                TxtStatusMessage.Text = $"↺ Đã khôi phục hướng và offset của '{CurrentItem.ShapeName}'.";
+                CurrentItem.FontSize = 28.0;
+                UpdateSelectedDimUi(CurrentItem);
+                TxtStatusMessage.Text = $"↺ Đã khôi phục hướng và khoảng cách offset của '{CurrentItem.ShapeName}'.";
             }
         }
 
-        private void SliderDimOffset_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        private void BtnFontSizeDec_Click(object sender, RoutedEventArgs e)
         {
-            if (_isUpdatingUi || CurrentItem == null) return;
-            CurrentItem.DimOffset = e.NewValue;
-            TxtDimOffsetValue.Text = CurrentItem.DimOffsetDisplay;
+            var item = CurrentItem;
+            if (item == null) return;
+            item.FontSize = Math.Max(12.0, item.FontSize - 2.0);
+            RefreshPreviewImage(item);
+            TxtStatusMessage.Text = $"🔤 Cỡ chữ nhãn = {item.FontSize:0} px";
         }
 
-        private void BtnDecreaseDimOffset_Click(object sender, RoutedEventArgs e)
+        private void BtnFontSizeInc_Click(object sender, RoutedEventArgs e)
         {
-            if (CurrentItem != null)
-            {
-                CurrentItem.DimOffset = Math.Max(15.0, CurrentItem.DimOffset - 5.0);
-                _isUpdatingUi = true;
-                try
-                {
-                    SliderDimOffset.Value = CurrentItem.DimOffset;
-                    TxtDimOffsetValue.Text = CurrentItem.DimOffsetDisplay;
-                }
-                finally
-                {
-                    _isUpdatingUi = false;
-                }
-            }
-        }
-
-        private void BtnIncreaseDimOffset_Click(object sender, RoutedEventArgs e)
-        {
-            if (CurrentItem != null)
-            {
-                CurrentItem.DimOffset = Math.Min(80.0, CurrentItem.DimOffset + 5.0);
-                _isUpdatingUi = true;
-                try
-                {
-                    SliderDimOffset.Value = CurrentItem.DimOffset;
-                    TxtDimOffsetValue.Text = CurrentItem.DimOffsetDisplay;
-                }
-                finally
-                {
-                    _isUpdatingUi = false;
-                }
-            }
+            var item = CurrentItem;
+            if (item == null) return;
+            item.FontSize = Math.Min(60.0, item.FontSize + 2.0);
+            RefreshPreviewImage(item);
+            TxtStatusMessage.Text = $"🔤 Cỡ chữ nhãn = {item.FontSize:0} px";
         }
 
         private void BtnDecreaseFactor_Click(object sender, RoutedEventArgs e)
@@ -236,14 +219,6 @@ namespace ElementCoordinateExtractor.Views
             if (sender is Button btn && btn.Tag is RebarLegItem leg)
             {
                 leg.Factor = Math.Round(leg.Factor + 0.1, 2);
-            }
-        }
-
-        private void ChkSyncEqual_Changed(object sender, RoutedEventArgs e)
-        {
-            if (CurrentItem != null)
-            {
-                CurrentItem.SyncEqualLegs = ChkSyncEqual.IsChecked == true;
             }
         }
 
@@ -265,6 +240,8 @@ namespace ElementCoordinateExtractor.Views
             {
                 TxtStatusMessage.Text = $"⏳ Đang gán ảnh cho '{item.ShapeName}'...";
 
+                bool deleteImage = ChkDeleteImagesAfterAssign?.IsChecked == true;
+
                 var (status, msg, imgPath) = RebarShapeImageService.GenerateAndAssignImage(
                     _doc,
                     item.RebarElement,
@@ -274,7 +251,11 @@ namespace ElementCoordinateExtractor.Views
                     flipX: item.IsFlippedX,
                     flipY: item.IsFlippedY,
                     dimOffset: item.DimOffset,
-                    horizontalLegIndex: item.HorizontalLegIndex);
+                    horizontalLegIndex: item.HorizontalLegIndex,
+                    bendRadius: item.BendRadius,
+                    customDimOffsets: item.CustomDimOffsets,
+                    fontSize: item.FontSize,
+                    deleteImageAfterAssign: deleteImage);
 
                 if (status == ShapeImageAssignResult.SuccessCreated || status == ShapeImageAssignResult.SuccessOverwritten)
                 {
@@ -295,8 +276,9 @@ namespace ElementCoordinateExtractor.Views
                 }
                 else
                 {
-                    TaskDialog.Show("Lỗi gán Shape Image", $"❌ Lỗi khi gán Shape Image cho '{item.ShapeName}':\n\n{msg}");
-                    TxtStatusMessage.Text = $"❌ Lỗi khi gán Shape Image cho '{item.ShapeName}': {msg}";
+                    string title = status == ShapeImageAssignResult.FailedNoShape ? "Nhắc nhở nạp lại Family Rebar Shape" : "Lỗi gán Shape Image";
+                    TaskDialog.Show(title, msg);
+                    TxtStatusMessage.Text = msg.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? msg;
                 }
             }
             catch (Exception ex)
@@ -317,6 +299,8 @@ namespace ElementCoordinateExtractor.Views
             {
                 try
                 {
+                    bool deleteImage = ChkDeleteImagesAfterAssign?.IsChecked == true;
+
                     var (status, _, imgPath) = RebarShapeImageService.GenerateAndAssignImage(
                         _doc,
                         item.RebarElement,
@@ -326,7 +310,11 @@ namespace ElementCoordinateExtractor.Views
                         flipX: item.IsFlippedX,
                         flipY: item.IsFlippedY,
                         dimOffset: item.DimOffset,
-                        horizontalLegIndex: item.HorizontalLegIndex);
+                        horizontalLegIndex: item.HorizontalLegIndex,
+                        bendRadius: item.BendRadius,
+                        customDimOffsets: item.CustomDimOffsets,
+                        fontSize: item.FontSize,
+                        deleteImageAfterAssign: deleteImage);
 
                     if (status == ShapeImageAssignResult.SuccessCreated || status == ShapeImageAssignResult.SuccessOverwritten)
                     {
@@ -338,9 +326,10 @@ namespace ElementCoordinateExtractor.Views
                         countFailed++;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
                     countFailed++;
+                    Debug.WriteLine($"[AssignAll Error] Shape '{item.ShapeName}': {ex}");
                 }
             }
 
@@ -353,6 +342,199 @@ namespace ElementCoordinateExtractor.Views
             {
                 TaskDialog.Show("Thông báo", $"⚠️ Đã gán thành công {countSuccess}/{_items.Count} Shape. Thất bại: {countFailed}.");
                 Close();
+            }
+        }
+
+        #region Direct Dim Manipulation (Mouse Click & Keyboard Arrow Keys)
+
+        private void ImgPreview_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            var item = CurrentItem;
+            if (item == null || _currentHitInfos.Count == 0) return;
+
+            Point mousePos = e.GetPosition(ImgPreview);
+            double actualW = ImgPreview.ActualWidth;
+            double actualH = ImgPreview.ActualHeight;
+            if (actualW < 1.0 || actualH < 1.0) return;
+
+            // Chuyển đổi tọa độ trên ảnh Uniform sang Canvas 934x570 px
+            double scale = Math.Min(actualW / 934.0, actualH / 570.0);
+            double renderedW = 934.0 * scale;
+            double renderedH = 570.0 * scale;
+            double originX = (actualW - renderedW) / 2.0;
+            double originY = (actualH - renderedH) / 2.0;
+
+            Point canvasPos = new Point((mousePos.X - originX) / scale, (mousePos.Y - originY) / scale);
+
+            DimHitInfo? closestHit = null;
+            double minDist = 50.0; // Bán kính nhận diện 50px
+
+            foreach (var hit in _currentHitInfos)
+            {
+                double d = hit.DistanceTo(canvasPos);
+                if (d < minDist)
+                {
+                    minDist = d;
+                    closestHit = hit;
+                }
+            }
+
+            if (closestHit != null)
+            {
+                item.SelectedDimLabel = closestHit.Label;
+                TxtStatusMessage.Text = $"🎯 Đã chọn đường dim [{closestHit.Label}]. Dùng phím mũi tên (← ↑ → ↓) hoặc nút +/- để dịch chuyển.";
+            }
+            else
+            {
+                item.SelectedDimLabel = null;
+            }
+
+            RefreshPreviewImage(item);
+            Focus();
+        }
+
+        private void Window_KeyDown(object sender, KeyEventArgs e)
+        {
+            var item = CurrentItem;
+            if (item == null) return;
+
+            if (string.IsNullOrEmpty(item.SelectedDimLabel))
+            {
+                if ((e.Key == Key.Up || e.Key == Key.Down || e.Key == Key.Left || e.Key == Key.Right) && _currentHitInfos.Count > 0)
+                {
+                    item.SelectedDimLabel = _currentHitInfos[0].Label;
+                    RefreshPreviewImage(item);
+                    e.Handled = true;
+                }
+                return;
+            }
+
+            var hit = _currentHitInfos.FirstOrDefault(h => string.Equals(h.Label, item.SelectedDimLabel, StringComparison.OrdinalIgnoreCase));
+            if (hit == null) return;
+
+            double step = (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) ? 6.0 : 2.0;
+            double delta = 0;
+
+            Vector? keyDir = null;
+            switch (e.Key)
+            {
+                case Key.Up:
+                    keyDir = new Vector(0, -1);
+                    break;
+                case Key.Down:
+                    keyDir = new Vector(0, 1);
+                    break;
+                case Key.Left:
+                    keyDir = new Vector(-1, 0);
+                    break;
+                case Key.Right:
+                    keyDir = new Vector(1, 0);
+                    break;
+                case Key.Add:
+                case Key.OemPlus:
+                    delta = step;
+                    break;
+                case Key.Subtract:
+                case Key.OemMinus:
+                    delta = -step;
+                    break;
+                case Key.Tab:
+                    CycleSelectedDim(1);
+                    e.Handled = true;
+                    return;
+                case Key.Escape:
+                    item.SelectedDimLabel = null;
+                    RefreshPreviewImage(item);
+                    e.Handled = true;
+                    return;
+                default:
+                    return;
+            }
+
+            if (keyDir.HasValue)
+            {
+                double dot = Vector.Multiply(keyDir.Value, hit.Normal);
+                if (dot > 0.15)
+                {
+                    delta = step;
+                }
+                else if (dot < -0.15)
+                {
+                    delta = -step;
+                }
+                else
+                {
+                    delta = (e.Key == Key.Up || e.Key == Key.Right) ? step : -step;
+                }
+            }
+
+            if (Math.Abs(delta) > 1e-4)
+            {
+                double cur = item.GetDimOffsetForLeg(item.SelectedDimLabel);
+                double nextOffset = Math.Max(-300.0, Math.Min(300.0, cur + delta));
+                item.SetDimOffsetForLeg(item.SelectedDimLabel, nextOffset);
+                RefreshPreviewImage(item);
+                TxtStatusMessage.Text = $"📏 Đường dim [{item.SelectedDimLabel}] = {nextOffset:0} px (Phím mũi tên / Shift để chỉnh nhanh)";
+                e.Handled = true;
+            }
+        }
+
+        private void CycleSelectedDim(int step)
+        {
+            var item = CurrentItem;
+            if (item == null || _currentHitInfos.Count == 0) return;
+
+            int curIdx = _currentHitInfos.FindIndex(h => string.Equals(h.Label, item.SelectedDimLabel, StringComparison.OrdinalIgnoreCase));
+            if (curIdx < 0) curIdx = 0;
+            else curIdx = (curIdx + step + _currentHitInfos.Count) % _currentHitInfos.Count;
+
+            item.SelectedDimLabel = _currentHitInfos[curIdx].Label;
+            RefreshPreviewImage(item);
+            TxtStatusMessage.Text = $"🎯 Đã chọn đường dim [{item.SelectedDimLabel}].";
+        }
+
+        private void BtnSelectedDimDec_Click(object sender, RoutedEventArgs e)
+        {
+            var item = CurrentItem;
+            if (item == null || string.IsNullOrEmpty(item.SelectedDimLabel)) return;
+            double currentOffset = item.GetDimOffsetForLeg(item.SelectedDimLabel);
+            double newOffset = Math.Max(-300.0, currentOffset - 3.0);
+            item.SetDimOffsetForLeg(item.SelectedDimLabel, newOffset);
+            RefreshPreviewImage(item);
+            TxtStatusMessage.Text = $"📏 Đường dim [{item.SelectedDimLabel}] = {newOffset:0} px";
+        }
+
+        private void BtnSelectedDimInc_Click(object sender, RoutedEventArgs e)
+        {
+            var item = CurrentItem;
+            if (item == null || string.IsNullOrEmpty(item.SelectedDimLabel)) return;
+            double currentOffset = item.GetDimOffsetForLeg(item.SelectedDimLabel);
+            double newOffset = Math.Min(300.0, currentOffset + 3.0);
+            item.SetDimOffsetForLeg(item.SelectedDimLabel, newOffset);
+            RefreshPreviewImage(item);
+            TxtStatusMessage.Text = $"📏 Đường dim [{item.SelectedDimLabel}] = {newOffset:0} px";
+        }
+
+        private void BtnResetSelectedDim_Click(object sender, RoutedEventArgs e)
+        {
+            var item = CurrentItem;
+            if (item == null || string.IsNullOrEmpty(item.SelectedDimLabel)) return;
+            item.ResetDimOffsetForLeg(item.SelectedDimLabel);
+            RefreshPreviewImage(item);
+            TxtStatusMessage.Text = $"↺ Đã khôi phục khoảng cách mặc định cho đường dim [{item.SelectedDimLabel}].";
+        }
+
+        #endregion
+
+        private void BtnOpenImageDir_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                RebarShapeImageService.OpenImageOutputDirectory(_doc);
+            }
+            catch (Exception ex)
+            {
+                TaskDialog.Show("Lỗi", $"Không thể mở thư mục ảnh: {ex.Message}");
             }
         }
 

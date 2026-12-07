@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Windows.Interop;
+using System.Windows.Media.Imaging;
 using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
 using Autodesk.Revit.UI.Events;
@@ -42,67 +44,154 @@ namespace ElementCoordinateExtractor
                 // ===== PANEL 1: COORDINATES =====
                 var coordPanel = GetOrCreateRibbonPanel(application, tabName, "Coordinates");
 
-                // Nút 1: Lấy Tọa Độ Family
+                // Nút 1: Element Coordinate
                 var button1Data = new PushButtonData(
                     "Btn_ElementCoordinates",
-                    "Lấy Tọa Độ\nFamily",
+                    "Element\nCoordinate",
                     thisAssemblyPath,
                     "ElementCoordinateExtractor.Command")
                 {
-                    ToolTip = "Trích xuất tọa độ hàng loạt element theo Family và gán vào parameters.",
-                    LongDescription = "Công cụ cho phép chọn một Family trong mô hình, tự động lấy tọa độ (X, Y, Z, Rotation) của toàn bộ các Instance thuộc Family đó theo hệ tọa độ Project Base Point, Survey Point hoặc Internal Origin, và cho phép gán trực tiếp vào 3 parameters do người dùng chọn."
+                    ToolTip = "Extract element coordinates (Family / Instance) and write to parameters.",
+                    LongDescription = "Batch extract coordinates (X, Y, Z, Rotation) of family instances based on Project Base Point, Survey Point, or Internal Origin, and write directly into selected parameters.",
+                    LargeImage = LoadRibbonIcon("ElementCoordinate", 32),
+                    Image = LoadRibbonIcon("ElementCoordinate", 16)
                 };
 
-                // Nút 2: Di Chuyển Tọa Độ Đối Tượng
+                // Nút 2: Relocate Elements
                 var button2Data = new PushButtonData(
                     "Btn_RelocateElements",
-                    "Di Chuyển\nTọa Độ",
+                    "Relocate\nElements",
                     thisAssemblyPath,
                     "ElementCoordinateExtractor.RelocateCommand")
                 {
-                    ToolTip = "Xem thông tin tọa độ đối tượng đang chọn và di chuyển tới tọa độ mới.",
-                    LongDescription = "Cho phép chọn 1 hoặc nhiều đối tượng trong Revit, xem bảng thông tin tọa độ hiện tại và nhập tọa độ tuyệt đối mới hoặc khoảng dời Delta (X, Y, Z) để di chuyển hoặc tạo bản sao của đối tượng."
+                    ToolTip = "Inspect coordinates and relocate or copy elements to new positions.",
+                    LongDescription = "Select elements to view current coordinates and move or copy them to new absolute coordinates or delta displacement (X, Y, Z).",
+                    LargeImage = LoadRibbonIcon("RelocateElements", 32),
+                    Image = LoadRibbonIcon("RelocateElements", 16)
+                };
+
+                // Nút 3: CoG Maker (Xác định trọng tâm và Đặt/Dời Detail Item)
+                var buttonCogData = new PushButtonData(
+                    "Btn_CogMaker",
+                    "CoG\nMaker",
+                    thisAssemblyPath,
+                    "ElementCoordinateExtractor.CogMakerCommand")
+                {
+                    ToolTip = "Compute volumetric Center of Gravity (CoG) and place/relocate Detail Item symbols.",
+                    LongDescription = "Calculates true geometric volumetric centroid from 3D solids of elements, projects it onto the Active View plane (Plan or Section), and places or moves CoG symbols automatically.",
+                    LargeImage = LoadRibbonIcon("CogMaker", 32),
+                    Image = LoadRibbonIcon("CogMaker", 16)
                 };
 
                 coordPanel.AddItem(button1Data);
                 coordPanel.AddItem(button2Data);
+                coordPanel.AddItem(buttonCogData);
 
                 // ===== PANEL 2: REBAR =====
                 var rebarPanel = GetOrCreateRibbonPanel(application, tabName, "Rebar");
 
-                // Nút 3: Tạo Shape Image Cho Thép
+                // Nút 4: Rebar Shape Image
                 var buttonRebarData = new PushButtonData(
                     "Btn_RebarShapeImage",
-                    "Tạo Shape\nImage",
+                    "Rebar\nShape Image",
                     thisAssemblyPath,
                     "ElementCoordinateExtractor.RebarShapeImageCommand")
                 {
-                    ToolTip = "Tự động tạo hình ảnh sơ đồ uốn thanh thép (Shape Image) cho bảng thống kê Schedule.",
-                    LongDescription = "Tự động trích xuất hình học 3D của thanh thép được chọn (kể cả thép Custom không có trong BS 8666 hoặc Freeform Rebar), vẽ sơ đồ uốn minh họa với các đoạn A, B, C, D... theo tỉ lệ chuẩn và gán trực tiếp vào tham số Shape Image của RebarShape."
+                    ToolTip = "Automatically generate bending shape diagrams for schedule tables.",
+                    LongDescription = "Extracts 3D geometry of selected rebars (including custom shapes and freeform rebars), generates dimensioned bending diagrams, and sets them directly into the Shape Image parameter.",
+                    LargeImage = LoadRibbonIcon("RebarShapeImage", 32),
+                    Image = LoadRibbonIcon("RebarShapeImage", 16)
+                };
+
+                // Nút 4b: Precast Plank Detailing
+                var buttonPlankData = new PushButtonData(
+                    "Btn_PlankRebar",
+                    "Plank\nDetailing",
+                    thisAssemblyPath,
+                    "ElementCoordinateExtractor.PlankRebarCommand")
+                {
+                    ToolTip = "Precast plank section extractor & rebar detailing preview.",
+                    LongDescription = "Trích xuất hình học 2D mặt cắt ngang, mặt cắt dọc và mặt bằng của cấu kiện Precast Plank, xem trước tương tác và cấu hình lồng cốt thép.",
+                    LargeImage = LoadRibbonIcon("PlankDetailing", 32),
+                    Image = LoadRibbonIcon("PlankDetailing", 16)
+                };
+
+                // Nút 4c: Precast Fender Downstand (B0: preview hình học; tạm dùng icon Plank)
+                var buttonFenderData = new PushButtonData(
+                    "Btn_FenderDownstand",
+                    "Fender\nDownstand",
+                    thisAssemblyPath,
+                    "ElementCoordinateExtractor.FenderDownstandCommand")
+                {
+                    ToolTip = "Precast fender downstand: geometry preview (sections + 3D) before rebar detailing.",
+                    LongDescription = "Đọc hình khối thật của khối Fender Downstand (PF1/PF2, FB01...), tự tìm mặt cắt tại mọi chỗ tiết diện đổi và hiện 3D. Bước B0: chỉ xem, không tạo thép.",
+                    LargeImage = LoadRibbonIcon("PlankDetailing", 32),
+                    Image = LoadRibbonIcon("PlankDetailing", 16)
                 };
 
                 rebarPanel.AddItem(buttonRebarData);
+                rebarPanel.AddItem(buttonPlankData);
+                rebarPanel.AddItem(buttonFenderData);
 
                 // ===== PANEL 3: TRACKER =====
                 var trackerPanel = GetOrCreateRibbonPanel(application, tabName, "Tracker");
 
-                // Nút 4: Giám Sát Thay Đổi Khi Đồng Bộ (Sync Tracker)
+                // Nút 5: Sync Tracker
                 var button3Data = new PushButtonData(
                     "Btn_SyncHistory",
-                    "Lịch Sử\nĐồng Bộ",
+                    "Sync\nTracker",
                     thisAssemblyPath,
                     "ElementCoordinateExtractor.SyncHistoryCommand")
                 {
-                    ToolTip = "Xem báo cáo chi tiết các đối tượng Thêm mới, Chỉnh sửa, Đã xóa sau mỗi lần Synchronize with Central.",
-                    LongDescription = "Tự động thống kê các thay đổi của mô hình sau mỗi lần đồng bộ, phân loại thay đổi do bạn hay đồng nghiệp thực hiện, tô màu trực quan trên 3D và tự động lưu file nhật ký CSV."
+                    ToolTip = "Monitor and track model changes during Synchronize with Central.",
+                    LongDescription = "Tracks elements added, modified, or deleted during sync sessions, categorizes by user, highlights changes in 3D, and logs history to CSV.",
+                    LargeImage = LoadRibbonIcon("SyncTracker", 32),
+                    Image = LoadRibbonIcon("SyncTracker", 16)
                 };
 
                 trackerPanel.AddItem(button3Data);
 
+                // ===== PANEL 4: SELECTION =====
+                var selectionPanel = GetOrCreateRibbonPanel(application, tabName, "Selection");
+
+                // Nút 6: Smart Select (Quét chọn & Lọc đối tượng nâng cao)
+                var buttonSmartSelectData = new PushButtonData(
+                    "Btn_SmartSelect",
+                    "Smart\nSelect",
+                    thisAssemblyPath,
+                    "ElementCoordinateExtractor.SmartSelectCommand")
+                {
+                    ToolTip = "Advanced object selection and filtering by parameters, exemplar, or deep breakdown.",
+                    LongDescription = "Intelligently select, isolate, and filter elements in Revit model: pick similar elements based on an exemplar's parameters, drag-box select with custom parameter rules, or deeply break down current selection by Category and Type.",
+                    LargeImage = LoadRibbonIcon("SmartSelect", 32),
+                    Image = LoadRibbonIcon("SmartSelect", 16)
+                };
+
+                selectionPanel.AddItem(buttonSmartSelectData);
+
+                // ===== PANEL 5: EXPORT =====
+                var exportPanel = GetOrCreateRibbonPanel(application, tabName, "Export");
+
+                // Button 7: Export DWG + eTransmit
+                var buttonEtransmitData = new PushButtonData(
+                    "Btn_EtransmitExport",
+                    "DWG +\neTransmit",
+                    thisAssemblyPath,
+                    "ElementCoordinateExtractor.EtransmitExportCommand")
+                {
+                    ToolTip = "Export sheets to DWG, then eTransmit each sheet into its own zip (AutoCAD 2025+).",
+                    LongDescription = "Exports sheets to DWG with a DWG export setup of the project, then uses AutoCAD (2025 or later, in the background) to eTransmit: bind xrefs, purge, include fonts and images. One zip per sheet, named by a sheet/project parameter template saved per project.",
+                    LargeImage = LoadRibbonIcon("EtransmitExport", 32),
+                    Image = LoadRibbonIcon("EtransmitExport", 16)
+                };
+
+                exportPanel.AddItem(buttonEtransmitData);
+
                 return Result.Succeeded;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Debug.WriteLine($"[App.OnStartup] Error: {ex}");
                 return Result.Failed;
             }
         }
@@ -118,6 +207,49 @@ namespace ElementCoordinateExtractor
                 }
             }
             return app.CreateRibbonPanel(tabName, panelName);
+        }
+
+        /// <summary>
+        /// Nạp biểu tượng Ribbon ImageSource an toàn: Ưu tiên Pack URI, fallback đọc tệp đĩa cạnh Assembly.
+        /// </summary>
+        private static BitmapImage? LoadRibbonIcon(string iconName, int size)
+        {
+            try
+            {
+                // 1. Tải qua Pack URI WPF Resource
+                string packUri = $"pack://application:,,,/MscTool;component/Resources/Icons/{iconName}_{size}.png";
+                var bitmap = new BitmapImage();
+                bitmap.BeginInit();
+                bitmap.UriSource = new Uri(packUri, UriKind.Absolute);
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.EndInit();
+                bitmap.Freeze();
+                return bitmap;
+            }
+            catch
+            {
+                try
+                {
+                    // 2. Fallback tải từ file Resources/Icons/ cạnh DLL
+                    string dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
+                    string filePath = Path.Combine(dir, "Resources", "Icons", $"{iconName}_{size}.png");
+                    if (File.Exists(filePath))
+                    {
+                        var bitmap = new BitmapImage();
+                        bitmap.BeginInit();
+                        bitmap.UriSource = new Uri(filePath, UriKind.Absolute);
+                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmap.EndInit();
+                        bitmap.Freeze();
+                        return bitmap;
+                    }
+                }
+                catch
+                {
+                    // Không crash nếu không load được icon
+                }
+                return null;
+            }
         }
 
         public Result OnShutdown(UIControlledApplication application)
@@ -155,29 +287,11 @@ namespace ElementCoordinateExtractor
 
             try
             {
-                // Tổng hợp dữ liệu và tự động ghi log file CSV
-                var items = SyncTrackerService.Instance.ProcessSyncCompletion(doc);
+                // Tổng hợp dữ liệu ngầm và lưu file log CSV
+                SyncTrackerService.Instance.ProcessSyncCompletion(doc);
 
-                // Nếu có thay đổi và người dùng bật tính năng tự động hiện popup
-                if (items.Count > 0 && SyncTrackerService.Instance.AutoPopupEnabled)
-                {
-                    var uiapp = new UIApplication(doc.Application);
-                    var handler = RevitExternalEventHandler.Create(out _);
-
-                    var window = new SyncTrackerWindow(
-                        uiapp,
-                        handler,
-                        items,
-                        doc.Title,
-                        SyncTrackerService.Instance.LastSyncTime);
-
-                    var helper = new WindowInteropHelper(window)
-                    {
-                        Owner = Process.GetCurrentProcess().MainWindowHandle
-                    };
-
-                    window.Show();
-                }
+                // Tạm thời tắt tính năng tự động hiện popup sau mỗi lần Sync (theo yêu cầu).
+                // Addin chỉ hiển thị bảng khi người dùng chủ động nhấn nút "Lịch Sử Đồng Bộ" trên thanh Ribbon.
             }
             catch (Exception ex)
             {

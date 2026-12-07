@@ -100,17 +100,164 @@ namespace MscToolsInstaller
             }
         }
 
-        private static bool IsRevitRunning()
+        private static List<Process> GetActiveRevitProcesses()
         {
+            var list = new List<Process>();
             try
             {
-                var procs = Process.GetProcessesByName("Revit");
-                return procs.Length > 0;
+                foreach (var p in Process.GetProcessesByName("Revit"))
+                {
+                    try
+                    {
+                        if (!p.HasExited)
+                        {
+                            list.Add(p);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        private static bool IsTargetFileLocked(string filePath)
+        {
+            if (!File.Exists(filePath)) return false;
+            try
+            {
+                using var stream = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return false;
+            }
+            catch (IOException)
+            {
+                return true;
             }
             catch
             {
                 return false;
             }
+        }
+
+        private async Task<bool> EnsureRevitClosedAsync(string actionTitle, List<int>? targetYears = null, bool isAllUsers = false)
+        {
+            var activeProcs = GetActiveRevitProcesses();
+            if (activeProcs.Count == 0) return true;
+
+            // 1. Kiểm tra xem Revit có cửa sổ giao diện đang hiển thị không (người dùng đang thực sự mở làm việc)
+            bool hasVisibleWindow = activeProcs.Any(p => {
+                try
+                {
+                    p.Refresh();
+                    return p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrWhiteSpace(p.MainWindowTitle);
+                }
+                catch { return false; }
+            });
+
+            if (hasVisibleWindow)
+            {
+                MessageBox.Show(
+                    "Phát hiện Revit đang mở trên máy tính.\n\n" +
+                    $"Vui lòng lưu công việc và đóng Revit, sau đó chờ vài giây để tiến trình tắt hẳn rồi bấm '{actionTitle}' lại.",
+                    "Revit Đang Mở",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return false;
+            }
+
+            // 2. Giao diện Revit đã đóng (người dùng đã bấm X), nhưng tiến trình ngầm đang trong quá trình thoát
+            // Tự động chờ tối đa 3.5 giây xem tiến trình có tự giải phóng xong không
+            TxtLog.Text = "⏳ Phát hiện Revit vừa đóng, vui lòng chờ tiến trình giải phóng hoàn toàn...";
+            PrgProgress.Visibility = Visibility.Visible;
+            PrgProgress.IsIndeterminate = true;
+
+            int waitedMs = 0;
+            while (waitedMs < 3500)
+            {
+                await Task.Delay(300);
+                waitedMs += 300;
+                activeProcs = GetActiveRevitProcesses();
+                if (activeProcs.Count == 0)
+                {
+                    PrgProgress.IsIndeterminate = false;
+                    return true;
+                }
+            }
+            PrgProgress.IsIndeterminate = false;
+
+            // 3. Nếu có danh sách phiên bản cần cài, kiểm tra xem file DLL đích có thực sự bị khóa không
+            if (targetYears != null && targetYears.Count > 0)
+            {
+                string basePayloadFolder = isAllUsers
+                    ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MscTools", "Addins")
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MscTools", "Addins");
+
+                bool anyLocked = false;
+                foreach (int yr in targetYears)
+                {
+                    string dllPath = Path.Combine(basePayloadFolder, $"Revit{yr}", "MscTool.dll");
+                    if (IsTargetFileLocked(dllPath))
+                    {
+                        anyLocked = true;
+                        break;
+                    }
+                }
+
+                // Nếu file DLL đích KHÔNG bị khóa -> Cài đặt được luôn, không cần bận tâm tiến trình ngầm!
+                if (!anyLocked)
+                {
+                    return true;
+                }
+            }
+
+            // 4. Nếu file DLL vẫn bị khóa bởi tiến trình ngầm bị treo (Revit đã tắt UI nhưng bị treo ngầm)
+            // Tự động kết thúc tiến trình ngầm bị treo để giải phóng file lock
+            TxtLog.Text = "Đang giải phóng tiến trình Revit ngầm bị treo...";
+            await Task.Run(() => TryCloseRevitProcesses(2));
+
+            return true;
+        }
+
+        private static bool TryCloseRevitProcesses(int timeoutSeconds = 3)
+        {
+            var procs = GetActiveRevitProcesses();
+            if (procs.Count == 0) return true;
+
+            // 1. Thử đóng cửa sổ chính trước một cách nhẹ nhàng
+            foreach (var p in procs)
+            {
+                try
+                {
+                    if (p.MainWindowHandle != IntPtr.Zero)
+                    {
+                        p.CloseMainWindow();
+                    }
+                }
+                catch { }
+            }
+
+            // 2. Chờ tiến trình giải phóng (tối đa timeoutSeconds)
+            int waitedMs = 0;
+            while (waitedMs < timeoutSeconds * 1000)
+            {
+                System.Threading.Thread.Sleep(300);
+                waitedMs += 300;
+                if (GetActiveRevitProcesses().Count == 0) return true;
+            }
+
+            // 3. Nếu vẫn còn tiến trình ngầm (chưa chịu thoát hoặc bị treo), buộc dừng tiến trình
+            procs = GetActiveRevitProcesses();
+            foreach (var p in procs)
+            {
+                try
+                {
+                    p.Kill();
+                    p.WaitForExit(1000);
+                }
+                catch { }
+            }
+
+            return GetActiveRevitProcesses().Count == 0;
         }
 
         private async void BtnInstall_Click(object sender, RoutedEventArgs e)
@@ -130,30 +277,22 @@ namespace MscToolsInstaller
                 return;
             }
 
-            if (IsRevitRunning())
+            bool isAllUsers = RbAllUsers.IsChecked == true;
+
+            bool isReady = await EnsureRevitClosedAsync("Cài Đặt", selectedYears, isAllUsers);
+            if (!isReady)
             {
-                var res = MessageBox.Show(
-                    "Phát hiện Revit đang chạy trên máy tính!\n\nVui lòng lưu tài liệu và đóng toàn bộ cửa sổ Revit trước khi bấm OK để tiếp tục cài đặt.",
-                    "Cảnh báo: Revit đang chạy",
-                    MessageBoxButton.OKCancel,
-                    MessageBoxImage.Warning);
-
-                if (res != MessageBoxResult.OK) return;
-
-                if (IsRevitRunning())
-                {
-                    MessageBox.Show("Tiến trình Revit vẫn chưa được đóng. Quá trình cài đặt đã dừng lại.", "Thông báo", MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
-                }
+                TxtLog.Text = "⚠️ Vui lòng lưu công việc và đóng Revit trước khi tiếp tục.";
+                PrgProgress.Visibility = Visibility.Collapsed;
+                return;
             }
 
             BtnInstall.IsEnabled = false;
             BtnUninstall.IsEnabled = false;
             PrgProgress.Visibility = Visibility.Visible;
+            PrgProgress.IsIndeterminate = false;
             PrgProgress.Value = 10;
             TxtLog.Text = "Đang khởi tạo các tệp tin cài đặt...";
-
-            bool isAllUsers = RbAllUsers.IsChecked == true;
 
             try
             {
@@ -166,7 +305,7 @@ namespace MscToolsInstaller
                     $"Chúc mừng! Bộ công cụ MscTools đã được cài đặt thành công cho:\n\n" +
                     $"• Revit {string.Join("\n• Revit ", selectedYears)}\n\n" +
                     $"Bây giờ bạn có thể mở Revit lên, thanh Ribbon sẽ xuất hiện Tab 'MscTools' với đầy đủ các tính năng:\n" +
-                    $"- Panel Coordinates: Lấy tọa độ Family & Di chuyển tọa độ\n" +
+                    $"- Panel Coordinates: Lấy tọa độ Family, Di chuyển tọa độ & CoG Maker\n" +
                     $"- Panel Rebar: Tạo Shape Image cho thép Custom\n" +
                     $"- Panel Tracker: Giám sát lịch sử đồng bộ (Sync Tracker)\n",
                     "Cài Đặt Thành Công",
@@ -245,6 +384,7 @@ namespace MscToolsInstaller
 
                 // 1. Sao chép hoặc trích xuất DLL
                 ExtractOrCopyDll(year, targetDllPath);
+                CopyIconsFolder(yearPayloadDir);
 
                 // 2. Tạo thư mục Addins của Revit nếu chưa có
                 string targetAddinYearDir = Path.Combine(baseAddinFolder, year.ToString());
@@ -286,9 +426,16 @@ namespace MscToolsInstaller
                 using var stream = asm.GetManifestResourceStream(match);
                 if (stream != null)
                 {
-                    using var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write);
-                    stream.CopyTo(fs);
-                    return;
+                    try
+                    {
+                        using var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write);
+                        stream.CopyTo(fs);
+                        return;
+                    }
+                    catch (IOException ioEx)
+                    {
+                        throw new IOException($"Không thể ghi tệp '{Path.GetFileName(targetPath)}' vì tệp đang bị khóa bởi tiến trình Revit đang chạy ngầm. Vui lòng tắt tiến trình Revit và thử lại.\n\nChi tiết: {ioEx.Message}", ioEx);
+                    }
                 }
             }
 
@@ -311,12 +458,53 @@ namespace MscToolsInstaller
             {
                 if (File.Exists(candidate))
                 {
-                    File.Copy(candidate, targetPath, true);
-                    return;
+                    try
+                    {
+                        File.Copy(candidate, targetPath, true);
+                        return;
+                    }
+                    catch (IOException ioEx)
+                    {
+                        throw new IOException($"Không thể ghi tệp '{Path.GetFileName(targetPath)}' vì tệp đang bị khóa bởi tiến trình Revit đang chạy ngầm. Vui lòng tắt tiến trình Revit và thử lại.\n\nChi tiết: {ioEx.Message}", ioEx);
+                    }
                 }
             }
 
             throw new FileNotFoundException($"Không tìm thấy tệp DLL tương thích cho Revit {year}. Vui lòng đảm bảo dự án đã được build trước khi chạy.");
+        }
+
+        private static void CopyIconsFolder(string targetPayloadDir)
+        {
+            try
+            {
+                string appDir = AppDomain.CurrentDomain.BaseDirectory;
+                var candidateIconDirs = new[]
+                {
+                    Path.Combine(appDir, "Resources", "Icons"),
+                    Path.Combine(appDir, "..", "..", "Resources", "Icons"),
+                    Path.Combine(appDir, "..", "Resources", "Icons")
+                };
+
+                foreach (var srcDir in candidateIconDirs)
+                {
+                    if (Directory.Exists(srcDir))
+                    {
+                        string destDir = Path.Combine(targetPayloadDir, "Resources", "Icons");
+                        if (!Directory.Exists(destDir))
+                        {
+                            Directory.CreateDirectory(destDir);
+                        }
+
+                        foreach (var file in Directory.GetFiles(srcDir, "*.png"))
+                        {
+                            string destFile = Path.Combine(destDir, Path.GetFileName(file));
+                            File.Copy(file, destFile, true);
+                        }
+                        break;
+                    }
+                }
+            }
+            catch { }
         }
 
         private static string GenerateAddinManifest(string dllPath, string guid)
@@ -336,13 +524,11 @@ namespace MscToolsInstaller
 
         private async void BtnUninstall_Click(object sender, RoutedEventArgs e)
         {
-            if (IsRevitRunning())
+            bool isReady = await EnsureRevitClosedAsync("Gỡ Cài Đặt");
+            if (!isReady)
             {
-                MessageBox.Show(
-                    "Phát hiện Revit đang chạy. Vui lòng đóng tất cả cửa sổ Revit trước khi gỡ cài đặt.",
-                    "Cảnh báo",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
+                TxtLog.Text = "⚠️ Vui lòng lưu công việc và đóng Revit trước khi tiếp tục.";
+                PrgProgress.Visibility = Visibility.Collapsed;
                 return;
             }
 

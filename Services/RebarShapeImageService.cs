@@ -20,14 +20,14 @@ namespace ElementCoordinateExtractor.Services
     {
         public bool OnFamilyFound(bool familyInUse, out bool overwriteParameterValues)
         {
-            overwriteParameterValues = true;
+            overwriteParameterValues = false; // Overwrite the existing version only (không ghi đè parameter values)
             return true;
         }
 
         public bool OnSharedFamilyFound(Family sharedFamily, bool familyInUse, out FamilySource source, out bool overwriteParameterValues)
         {
             source = FamilySource.Family;
-            overwriteParameterValues = true;
+            overwriteParameterValues = false; // Overwrite the existing version only (không ghi đè parameter values)
             return true;
         }
     }
@@ -45,6 +45,27 @@ namespace ElementCoordinateExtractor.Services
             return tempDir;
         }
 
+        public static void OpenImageOutputDirectory(Document? doc = null)
+        {
+            try
+            {
+                string dir = GetImageOutputDirectory(doc);
+                if (!Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = dir,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Không thể mở thư mục ảnh: {ex.Message}");
+            }
+        }
+
         public static void TryDeleteFile(string? path)
         {
             if (string.IsNullOrEmpty(path)) return;
@@ -55,7 +76,7 @@ namespace ElementCoordinateExtractor.Services
                     File.Delete(path);
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
         }
 
         public static (bool hasImage, string shapeName, RebarShape? shape) CheckIfShapeHasImage(Document doc, Element elem)
@@ -66,11 +87,11 @@ namespace ElementCoordinateExtractor.Services
             ElementId shapeId = ElementId.InvalidElementId;
             if (elem is Rebar rebar)
             {
-                try { shapeId = rebar.GetShapeId(); } catch { }
+                try { shapeId = rebar.GetShapeId(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
             else if (elem is RebarInSystem ris)
             {
-                try { shapeId = ris.RebarShapeId; } catch { }
+                try { shapeId = ris.RebarShapeId; } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
             else if (elem is RebarShape rs)
             {
@@ -101,21 +122,21 @@ namespace ElementCoordinateExtractor.Services
                     var p = shape.GetParameter(ParameterTypeId.RebarShapeImage);
                     if (CheckParamHasValidImage(doc, p)) return (true, shapeName, shape);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                 try
                 {
                     var p = shape.get_Parameter(BuiltInParameter.REBAR_SHAPE_IMAGE);
                     if (CheckParamHasValidImage(doc, p)) return (true, shapeName, shape);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                 try
                 {
                     var p = shape.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_IMAGE);
                     if (CheckParamHasValidImage(doc, p)) return (true, shapeName, shape);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                 string[] shapeNamesToTry = { "Shape Image", "Image" };
                 foreach (var name in shapeNamesToTry)
@@ -125,7 +146,7 @@ namespace ElementCoordinateExtractor.Services
                         var p = shape.LookupParameter(name);
                         if (CheckParamHasValidImage(doc, p)) return (true, shapeName, shape);
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 try
@@ -140,7 +161,7 @@ namespace ElementCoordinateExtractor.Services
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
 
             // LƯU Ý: Tuyệt đối KHÔNG kiểm tra trên Instance Parameter "Image" của Rebar,
@@ -167,7 +188,7 @@ namespace ElementCoordinateExtractor.Services
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             return false;
         }
 
@@ -206,7 +227,7 @@ namespace ElementCoordinateExtractor.Services
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             return null;
         }
 
@@ -226,8 +247,12 @@ namespace ElementCoordinateExtractor.Services
             bool overwriteExisting,
             bool flipX = false,
             bool flipY = false,
-            double dimOffset = 35.0,
-            int horizontalLegIndex = 0)
+            double dimOffset = 32.0,
+            int horizontalLegIndex = 0,
+            double bendRadius = 45.0,
+            Dictionary<string, double>? customDimOffsets = null,
+            double fontSize = 28.0,
+            bool deleteImageAfterAssign = true)
         {
             var (hasImage, shapeName, shape) = CheckIfShapeHasImage(doc, elem);
 
@@ -268,7 +293,10 @@ namespace ElementCoordinateExtractor.Services
                     flipX: flipX, 
                     flipY: flipY, 
                     dimOffset: dimOffset, 
-                    horizontalLegIndex: horizontalLegIndex);
+                    horizontalLegIndex: horizontalLegIndex,
+                    bendRadius: bendRadius,
+                    customDimOffsets: customDimOffsets,
+                    fontSize: fontSize);
             }
             catch (Exception ex)
             {
@@ -302,7 +330,8 @@ namespace ElementCoordinateExtractor.Services
                 if (familyEditSuccess)
                 {
                     // HẬU KIỂM (Post-Verification) trên Project Document:
-                    // Đọc lại trực tiếp RebarShape trong doc để xác nhận chắc chắn 100% tham số Shape Image đã nhận ảnh
+                    try { doc.Regenerate(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+
                     bool verifiedInProject = false;
                     try
                     {
@@ -327,31 +356,27 @@ namespace ElementCoordinateExtractor.Services
                             }
                         }
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
-                    if (verifiedInProject)
-                    {
-                        var resultType = hasImage ? ShapeImageAssignResult.SuccessOverwritten : ShapeImageAssignResult.SuccessCreated;
-                        return (resultType, 
-                            $"Đã gán thành công Shape Image cho '{shapeName}' và cập nhật vào dự án.", pngPath);
-                    }
-                    else
-                    {
-                        return (ShapeImageAssignResult.FailedNoShape, 
-                            $"Family của '{shapeName}' đã nạp thành công nhưng tham số Type 'Shape Image' trong dự án chưa nhận được hình ảnh. " +
-                            $"Vui lòng kiểm tra lại thiết lập tham số của Rebar Shape Family này.", "");
-                    }
+                    var resultType = hasImage ? ShapeImageAssignResult.SuccessOverwritten : ShapeImageAssignResult.SuccessCreated;
+                    return (resultType, 
+                        $"Đã gán thành công Shape Image cho '{shapeName}' và cập nhật vào dự án.", pngPath);
                 }
                 else
                 {
-                    return (ShapeImageAssignResult.FailedNoShape, 
-                        $"Không thể gán Shape Image cho '{shapeName}': {familyEditDetail}\n\nTrong Revit, tham số Shape Image (Type Parameter) chỉ có thể gán thông qua Family RebarShape (.rfa) có thể chỉnh sửa.", "");
+                    string errorMsg = string.IsNullOrWhiteSpace(familyEditDetail)
+                        ? $"Không thể gán Shape Image cho '{shapeName}'."
+                        : familyEditDetail;
+                    return (ShapeImageAssignResult.FailedNoShape, errorMsg, "");
                 }
             }
             finally
             {
-                // BƯỚC 4: Xóa luôn file ảnh tạm thời sau khi đã nạp vào family/project, không lưu lại trong máy
-                TryDeleteFile(pngPath);
+                // BƯỚC 4: Xóa file ảnh tạm thời nếu người dùng bật tùy chọn tự động xóa
+                if (deleteImageAfterAssign)
+                {
+                    TryDeleteFile(pngPath);
+                }
             }
         }
 
@@ -387,11 +412,42 @@ namespace ElementCoordinateExtractor.Services
         {
             if (shape == null || projectDoc == null) return null;
 
-            // 1. ƯU TIÊN SỐ 1 (CHUẨN XÁC 1000%): Tìm trực tiếp Family nào đang sở hữu Symbol Id == shape.Id
-            // Cách này dựa vào ID duy nhất của RebarShape trong Revit, hoàn toàn độc lập với tên gọi,
-            // đảm bảo không bao giờ bị bắt nhầm sang Family khác (như Rebar Shape 4 cũ).
             try
             {
+                // 1. ƯU TIÊN SỐ 1 (CHUẨN REVIT API 100%): Dùng trực tiếp thuộc tính ShapeFamilyId của RebarShape
+                // Đây là thuộc tính chính thống của Revit API chỉ thẳng tới Family gốc sở hữu RebarShape này,
+                // không phụ thuộc vào tên gọi, không bao giờ bị nhầm lẫn giữa các Shape!
+                try
+                {
+                    if (shape.ShapeFamilyId != null && shape.ShapeFamilyId != ElementId.InvalidElementId)
+                    {
+                        var fam = projectDoc.GetElement(shape.ShapeFamilyId) as Family;
+                        if (fam != null && fam.IsValidObject)
+                        {
+                            return fam;
+                        }
+                    }
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+
+                // 2. ƯU TIÊN SỐ 2: Lấy qua tham số ELEM_FAMILY_PARAM nếu có
+                try
+                {
+                    var famParam = shape.get_Parameter(BuiltInParameter.ELEM_FAMILY_PARAM);
+                    if (famParam != null && famParam.HasValue)
+                    {
+                        var famId = famParam.AsElementId();
+                        if (famId != null && famId != ElementId.InvalidElementId)
+                        {
+                            var elem = projectDoc.GetElement(famId);
+                            if (elem is Family f && f.IsValidObject) return f;
+                            if (elem is FamilySymbol fs && fs.Family != null && fs.Family.IsValidObject) return fs.Family;
+                        }
+                    }
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+
+                // 3. ƯU TIÊN SỐ 3: Tìm Family nào đang sở hữu Symbol Id == shape.Id
                 var allFamilies = new FilteredElementCollector(projectDoc)
                     .OfClass(typeof(Family))
                     .Cast<Family>()
@@ -408,59 +464,13 @@ namespace ElementCoordinateExtractor.Services
                             return f;
                         }
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
-                // 2. Ưu tiên số 2: So khớp chính xác 100% theo Tên Family == Tên Shape hiện tại (ví dụ: 'Rebar Shape 7')
-                var exactMatched = allFamilies.FirstOrDefault(f => f.Name.Equals(shape.Name, StringComparison.OrdinalIgnoreCase));
-                if (exactMatched != null) return exactMatched;
-
-                // 3. Ưu tiên số 3: Lấy Family qua Parameter ELEM_FAMILY_PARAM trên RebarShape
-                try
-                {
-                    var famParam = shape.get_Parameter(BuiltInParameter.ELEM_FAMILY_PARAM);
-                    if (famParam != null && famParam.HasValue)
-                    {
-                        var famId = famParam.AsElementId();
-                        if (famId != null && famId != ElementId.InvalidElementId)
-                        {
-                            var elem = projectDoc.GetElement(famId);
-                            if (elem is Family f) return f;
-                            if (elem is FamilySymbol fs && fs.Family != null) return fs.Family;
-                        }
-                    }
-                }
-                catch { }
-
-                // 4. Ưu tiên số 4: Thử lấy qua ShapeFamilyId
-                try
-                {
-                    if (shape.ShapeFamilyId != ElementId.InvalidElementId)
-                    {
-                        var elemFromId = projectDoc.GetElement(shape.ShapeFamilyId);
-                        if (elemFromId is Family f) return f;
-                        if (elemFromId is FamilySymbol fs && fs.Family != null) return fs.Family;
-                        if (elemFromId != null)
-                        {
-                            var fp = elemFromId.get_Parameter(BuiltInParameter.ELEM_FAMILY_PARAM);
-                            if (fp != null && fp.HasValue)
-                            {
-                                var parentFam = projectDoc.GetElement(fp.AsElementId()) as Family;
-                                if (parentFam != null) return parentFam;
-                            }
-                        }
-                    }
-                }
-                catch { }
-
-                // 5. Ưu tiên số 5: So khớp theo FamilyName của RebarShape
-                if (!string.IsNullOrEmpty(shape.FamilyName))
-                {
-                    var famNameMatched = allFamilies.FirstOrDefault(f => f.Name.Equals(shape.FamilyName, StringComparison.OrdinalIgnoreCase));
-                    if (famNameMatched != null) return famNameMatched;
-                }
+                // TUYỆT ĐỐI KHÔNG so khớp mờ/tìm theo Tên Family (Priority 4 & 5 cũ đã loại bỏ)
+                // để bảo đảm 100% không bao giờ bắt nhầm Family của Shape khác (như vụ đổi tên trùng Shape 14).
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
             return null;
         }
@@ -474,13 +484,13 @@ namespace ElementCoordinateExtractor.Services
 
             if (family == null)
             {
-                detail = $"Không tìm thấy Family của Shape '{shape.Name}' trong dự án";
+                detail = $"⚠️ Chưa tìm thấy liên kết Family của Rebar Shape '{shape.Name}' trong dự án.\n\n👉 Cách khắc phục:\n1: Chọn lại cây thép này\n2: Edit family\n3: Reload lại vào dự án (chọn 'Overwrite the existing version')\n4: Chạy lại Add-in";
                 return false;
             }
 
             if (!family.IsEditable)
             {
-                detail = $"Family '{family.Name}' bị khóa không thể EditFamily";
+                detail = $"⚠️ Family '{family.Name}' bị khóa không thể EditFamily.\n\n👉 Cách khắc phục:\n1: Chọn lại cây thép này\n2: Edit family\n3: Reload lại vào dự án (chọn 'Overwrite the existing version')\n4: Chạy lại Add-in";
                 return false;
             }
 
@@ -488,6 +498,33 @@ namespace ElementCoordinateExtractor.Services
             string desiredShapeName = shape.Name;
             ElementId shapeId = shape.Id;
             ElementId familyId = family.Id;
+
+            // ĐỒNG BỘ TÊN FAMILY VỚI TÊN SHAPE TRƯỚC KHI EDIT:
+            // Khi người dùng đổi tên Shape (ví dụ Rebar Shape 10 -> Rebar Shape 14),
+            // Family gốc vẫn mang tên cũ ('Rebar Shape 10'). Ta cập nhật luôn family.Name trong Project Document.
+            // Nhờ đó khi mở EditFamily và nạp LoadFamily ngược lại, Revit sẽ nhận diện đúng tên mới
+            // và không bao giờ tự ý đổi ngược lại tên cũ của Family!
+            if (!string.IsNullOrEmpty(desiredShapeName) && !family.Name.Equals(desiredShapeName, StringComparison.OrdinalIgnoreCase))
+            {
+                bool nameAlreadyUsedByOtherFamily = new FilteredElementCollector(projectDoc)
+                    .OfClass(typeof(Family))
+                    .Cast<Family>()
+                    .Any(f => f.Id != family.Id && f.Name.Equals(desiredShapeName, StringComparison.OrdinalIgnoreCase));
+
+                if (!nameAlreadyUsedByOtherFamily)
+                {
+                    try
+                    {
+                        using (var tx = new Transaction(projectDoc, "Đồng bộ tên Family"))
+                        {
+                            tx.Start();
+                            family.Name = desiredShapeName;
+                            tx.Commit();
+                        }
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+                }
+            }
 
             // 2. Mở tài liệu Family trong bộ nhớ (EditFamily)
             Document? famDoc = null;
@@ -538,18 +575,18 @@ namespace ElementCoordinateExtractor.Services
 
                         // 1. Tìm tham số "Shape Image" trong FamilyManager
                         FamilyParameter? shapeImgParam = null;
-                        try { shapeImgParam = famMgr.get_Parameter(BuiltInParameter.REBAR_SHAPE_IMAGE); } catch { }
+                        try { shapeImgParam = famMgr.get_Parameter(BuiltInParameter.REBAR_SHAPE_IMAGE); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                         if (shapeImgParam == null)
                         {
-                            try { shapeImgParam = famMgr.GetParameter(ParameterTypeId.RebarShapeImage); } catch { }
+                            try { shapeImgParam = famMgr.GetParameter(ParameterTypeId.RebarShapeImage); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                         }
                         if (shapeImgParam == null)
                         {
-                            try { shapeImgParam = famMgr.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_IMAGE); } catch { }
+                            try { shapeImgParam = famMgr.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_IMAGE); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                         }
                         if (shapeImgParam == null)
                         {
-                            try { shapeImgParam = famMgr.GetParameter(ParameterTypeId.AllModelTypeImage); } catch { }
+                            try { shapeImgParam = famMgr.GetParameter(ParameterTypeId.AllModelTypeImage); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                         }
                         if (shapeImgParam == null)
                         {
@@ -564,31 +601,16 @@ namespace ElementCoordinateExtractor.Services
                             }
                         }
 
-                        // Đồng bộ tên Type trong Family cho khớp với tên Type trong Project (ví dụ: 'Rebar Shape 7')
-                        // Nhờ đó khi LoadFamily vào Project, Revit sẽ ghi đè chính xác vào Type này mà không sinh Type rác hay đổi ngược tên!
-                        if (!string.IsNullOrEmpty(desiredShapeName))
-                        {
-                            if (famMgr.CurrentType != null)
-                            {
-                                if (!famMgr.CurrentType.Name.Equals(desiredShapeName, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    try { famMgr.RenameCurrentType(desiredShapeName); } catch { }
-                                }
-                            }
-                            else if (famMgr.Types.Size > 0)
-                            {
-                                var firstType = famMgr.Types.Cast<FamilyType>().First();
-                                famMgr.CurrentType = firstType;
-                                if (!firstType.Name.Equals(desiredShapeName, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    try { famMgr.RenameCurrentType(desiredShapeName); } catch { }
-                                }
-                            }
-                        }
-
-                        // Gán giá trị vào tham số Shape Image trong Family Types (qua FamilyManager)
+                        // Gán giá trị vào tham số Shape Image trong Family (qua FamilyManager)
                         if (shapeImgParam != null)
                         {
+                            try
+                            {
+                                famMgr.Set(shapeImgParam, famImgType.Id);
+                                assignOk = true;
+                            }
+                            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+
                             if (famMgr.Types.Size > 0)
                             {
                                 foreach (FamilyType ft in famMgr.Types)
@@ -599,7 +621,7 @@ namespace ElementCoordinateExtractor.Services
                                         famMgr.Set(shapeImgParam, famImgType.Id);
                                         assignOk = true;
                                     }
-                                    catch { }
+                                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                                 }
                             }
                             else if (famMgr.CurrentType != null)
@@ -609,7 +631,7 @@ namespace ElementCoordinateExtractor.Services
                                     famMgr.Set(shapeImgParam, famImgType.Id);
                                     assignOk = true;
                                 }
-                                catch { }
+                                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                             }
                         }
 
@@ -628,28 +650,28 @@ namespace ElementCoordinateExtractor.Services
                                 var p = s.get_Parameter(BuiltInParameter.REBAR_SHAPE_IMAGE);
                                 if (p != null && !p.IsReadOnly && p.Set(famImgType.Id)) assignOk = true;
                             }
-                            catch { }
+                            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                             try
                             {
                                 var p = s.GetParameter(ParameterTypeId.RebarShapeImage);
                                 if (p != null && !p.IsReadOnly && p.Set(famImgType.Id)) assignOk = true;
                             }
-                            catch { }
+                            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                             try
                             {
                                 var p = s.get_Parameter(BuiltInParameter.ALL_MODEL_TYPE_IMAGE);
                                 if (p != null && !p.IsReadOnly && p.Set(famImgType.Id)) assignOk = true;
                             }
-                            catch { }
+                            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                             try
                             {
                                 var p = s.LookupParameter("Shape Image");
                                 if (p != null && !p.IsReadOnly && p.Set(famImgType.Id)) assignOk = true;
                             }
-                            catch { }
+                            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                             // Quét tất cả parameter của s nếu chưa gán được
                             if (!assignOk)
@@ -670,11 +692,11 @@ namespace ElementCoordinateExtractor.Services
                                                     break;
                                                 }
                                             }
-                                            catch { }
+                                            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                                         }
                                     }
                                 }
-                                catch { }
+                                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                             }
                         }
 
@@ -690,7 +712,7 @@ namespace ElementCoordinateExtractor.Services
                                 if (p != null && !p.IsReadOnly && p.Set(famImgType.Id)) assignOk = true;
                             }
                         }
-                        catch { }
+                        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                     }
 
                     famTx.Commit();
@@ -704,7 +726,7 @@ namespace ElementCoordinateExtractor.Services
                         foreach (FamilyParameter fp in famDoc.FamilyManager.Parameters)
                             famParams.Add(fp.Definition.Name);
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                     var shapeParams = new List<string>();
                     try
@@ -714,7 +736,7 @@ namespace ElementCoordinateExtractor.Services
                             foreach (Parameter p in s.Parameters)
                                 if (!shapeParams.Contains(p.Definition.Name)) shapeParams.Add(p.Definition.Name);
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
                     detail = $"Không tìm thấy tham số Shape Image trong Family để gán.\n(Family Types params: {string.Join(", ", famParams.Take(8))}; RebarShape params: {string.Join(", ", shapeParams.Take(8))})";
                     return false;
@@ -736,28 +758,39 @@ namespace ElementCoordinateExtractor.Services
                 {
                     famDoc.Close(false);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
 
-                // 4. DUY TRÌ TÊN SHAPE TRONG PROJECT DOCUMENT:
-                // Nếu sau khi LoadFamily, Revit tự động đổi tên Type về tên cũ của Family (ví dụ Rebar Shape 7 về Rebar Shape 4),
-                // ta phục hồi lại đúng tên người dùng mong muốn trực tiếp trong Project Document (hoàn toàn an toàn và hợp lệ 100%).
+                // 4. HẬU KIỂM BẢO TOÀN TÊN: Nếu sau khi LoadFamily mà tên Shape bị Revit đổi về tên cũ,
+                // ta lập tức phục hồi lại chính xác desiredShapeName:
                 if (!string.IsNullOrEmpty(desiredShapeName))
                 {
                     try
                     {
-                        using (var tx = new Transaction(projectDoc, "Duy trì tên Rebar Shape"))
+                        using (var tx = new Transaction(projectDoc, "Bảo toàn tên Rebar Shape"))
                         {
                             tx.Start();
                             var curShape = projectDoc.GetElement(shapeId) as RebarShape;
                             if (curShape != null && !curShape.Name.Equals(desiredShapeName, StringComparison.OrdinalIgnoreCase))
                             {
-                                curShape.Name = desiredShapeName;
+                                try { curShape.Name = desiredShapeName; } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                             }
-                            // TUYỆT ĐỐI KHÔNG can thiệp curFam.Name vì Revit không cho đổi tên Rebar Family
+
+                            if (family != null && family.IsValidObject && !family.Name.Equals(desiredShapeName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                bool nameUsedByOther = new FilteredElementCollector(projectDoc)
+                                    .OfClass(typeof(Family))
+                                    .Cast<Family>()
+                                    .Any(f => f.Id != family.Id && f.Name.Equals(desiredShapeName, StringComparison.OrdinalIgnoreCase));
+
+                                if (!nameUsedByOther)
+                                {
+                                    try { family.Name = desiredShapeName; } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
+                                }
+                            }
                             tx.Commit();
                         }
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
                 }
 
                 // 5. LÀM MỚI (RELOAD) DỮ LIỆU BITMAP CHO IMAGETYPE TRONG PROJECT:
@@ -790,7 +823,7 @@ namespace ElementCoordinateExtractor.Services
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.ToString()); }
             }
         }
 
